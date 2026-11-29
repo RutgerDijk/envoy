@@ -46,9 +46,14 @@ PR detection order:
 
 ```bash
 # Detect PR number. Claude Code renders the slash-command argument text
-# (empty when none) into PR_ARG below. Keep the first token, strip a leading
-# "#", and accept digits only; anything else falls through to the next source.
-PR_ARG="$ARGUMENTS"
+# (empty when none) into the heredoc below before the shell runs. The quoted
+# heredoc tag means nothing in the argument is expanded or executed. Keep the
+# first token, strip a leading "#", and accept digits only; anything else
+# falls through to the next source.
+PR_ARG=$(cat <<'ENVOY_ARG'
+$ARGUMENTS
+ENVOY_ARG
+)
 PR_ARG="${PR_ARG%% *}"
 PR_ARG="${PR_ARG#\#}"
 case "$PR_ARG" in ''|*[!0-9]*) PR_ARG="" ;; esac
