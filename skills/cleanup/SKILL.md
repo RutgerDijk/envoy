@@ -11,6 +11,7 @@ allowed-tools:
   - Grep
   - Glob
   - Skill
+  - AskUserQuestion
 ---
 
 ## Briefing
@@ -119,13 +120,31 @@ fi
 
 ### Step 6: Remove Worktree
 
+A forced worktree removal deletes untracked and modified files without a word. Check first, list what would be lost, and ask.
+
+**6a. Confirm the path is a removable worktree** (a registered worktree inside `$MAIN_REPO/.worktrees/`):
+```bash
+node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" removable "$MAIN_REPO" "$WORKTREE_PATH"
+```
+Exit 1 prints the reason. **STOP.** Do not remove anything and do not suggest a removal command; report the reason to the user.
+
+**6b. List uncommitted work:**
+```bash
+node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" changes "$WORKTREE_PATH"
+```
+A non-zero exit means git could not read the worktree: **STOP** and report the error.
+
+**6c. Clean worktree (empty output):** remove it without `--force`:
 ```bash
 git worktree remove "$WORKTREE_PATH"
 ```
 
-If there are uncommitted changes (shouldn't happen if PR is merged):
+**6d. Uncommitted work (non-empty output):** **STOP.** Print the full list to the user, then ask through `AskUserQuestion`: "These uncommitted files in `$WORKTREE_PATH` will be deleted. Remove the worktree anyway?" with the options "Yes, delete them" and "No, keep the worktree".
+
+- **No** (or any answer other than an explicit yes): do not remove the worktree. Skip Step 7 (the branch is still checked out there) and tell the user to commit or move the files, then re-run cleanup.
+- **Yes:** only after the user says yes, force the removal. The git guard blocks a forced worktree removal; `ENVOY_OVERRIDE=1` is used here only because the user said yes to the list above:
 ```bash
-git worktree remove --force "$WORKTREE_PATH"
+ENVOY_OVERRIDE=1 git worktree remove --force "$WORKTREE_PATH"
 ```
 
 ### Step 7: Delete Feature Branch
