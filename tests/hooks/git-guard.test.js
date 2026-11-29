@@ -116,6 +116,7 @@ const BLOCKED = [
   ['git clean --force', /git clean -n/],
   ['git clean -f -e build/', /git clean -n/],
   ['git clean -fd .', /git clean -n/],
+  ['git clean -fn', /git clean -n/],
   ['git push --force', /--force-with-lease/],
   ['git push -f origin topic', /--force-with-lease/],
   ['git push origin topic --force', /--force-with-lease/],
@@ -172,6 +173,8 @@ const ALLOWED = [
   'git stash pop',
   'git stash list',
   'git stash push -m "drop"',
+  'git stash -m drop',
+  'git stash --message clear',
   'git stash',
   'git reset --soft HEAD~1',
   'git reset HEAD file',
@@ -284,6 +287,14 @@ for (const val of ['', '0', 'false', 'FALSE', ' 0 ']) {
     });
   });
 }
+
+test('stash safe form names the override, since every drop is blocked', () => {
+  assert.ok(/ENVOY_OVERRIDE/.test(load().findDestructive('git stash drop').safe));
+});
+
+test('reset safe form does not send the reader back to reset', () => {
+  assert.ok(!/then reset/.test(load().findDestructive('git reset --hard').safe));
+});
 
 test('override record goes to the payload cwd when present', () => {
   withTmp((hookCwd) => withTmp((payloadCwd) => {
