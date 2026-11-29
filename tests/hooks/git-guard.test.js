@@ -93,6 +93,14 @@ test('exports findDestructive and run', () => {
   assert.strictEqual(typeof g.run, 'function');
 });
 
+test('known limits (xargs/nice wrappers, push --delete / :ref) are documented in the hook and the wiki', () => {
+  const hook = fs.readFileSync(GIT_GUARD, 'utf8');
+  const wiki = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'wiki', 'Hooks.md'), 'utf8');
+  for (const [label, text] of [['hook', hook], ['wiki', wiki]]) {
+    for (const re of [/xargs/, /nice/, /push --delete/, /:ref/]) assert.ok(re.test(text), `${label} lacks ${re}`);
+  }
+});
+
 section('findDestructive: blocked forms');
 
 const BLOCKED = [
@@ -105,6 +113,15 @@ const BLOCKED = [
   ['git checkout :/', /name the paths/i],
   ["git checkout -- '*'", /name the paths/i],
   ['git restore .', /name the paths/i],
+  ['git checkout -f', /git stash push -u/],
+  ['git checkout -f main', /git stash push -u/],
+  ['git checkout --force', /git stash push -u/],
+  ['git checkout --force main', /git stash push -u/],
+  ['git checkout -fq main', /git stash push -u/],
+  ['git checkout ./', /name the paths/i],
+  ['git checkout -- ./*', /name the paths/i],
+  ['git restore ./', /name the paths/i],
+  ['git clean -f ./', /git clean -n/],
   ['git restore -- :/', /name the paths/i],
   ['git restore --source=HEAD .', /name the paths/i],
   ['git restore --worktree .', /name the paths/i],
@@ -158,6 +175,9 @@ const ALLOWED = [
   'git checkout -- src/file.cs',
   'git checkout -b topic',
   'git checkout main',
+  'git checkout -B x',
+  'git checkout -q main',
+  'git checkout -- ./src/file.cs',
   "git checkout -- '*.cs'",
   'git restore --staged .',
   'git restore -S .',
