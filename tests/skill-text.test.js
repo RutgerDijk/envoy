@@ -839,6 +839,87 @@ test('dispatching-parallel-agents.md: each of its three dispatch examples names 
   for (const b of blocks) assert.ok(b.lines.some((l) => /^\s*model\s*:/.test(l)), `block at line ${b.line} has no model:`);
 });
 
+// ---------------------------------------------------------------------------
+// Review Layer 1 dispatches the code reviewer and, on a security-sensitive
+// diff, the security auditor in the same message; both save their findings
+// through the findings CLI defined once in SKILL.md (#100 task-12).
+
+const AI_REVIEW_REL = 'skills/review/layers/ai-review.md';
+
+function reviewBlock(blocks, type) {
+  return blocks.find((b) => b.lines.some((l) => new RegExp(`subagent_type\\s*:\\s*["']${type}["']`).test(l)));
+}
+
+test('review ai-review.md dispatches code-reviewer and security-audit, both on sonnet', () => {
+  const s = read(AI_REVIEW_REL);
+  const blocks = agentBlocks(s);
+  const cr = reviewBlock(blocks, 'envoy:code-reviewer');
+  const sa = reviewBlock(blocks, 'envoy:security-audit');
+  assert.ok(cr, 'ai-review.md must carry an Agent({ block for envoy:code-reviewer');
+  assert.ok(sa, 'ai-review.md must carry an Agent({ block for envoy:security-audit');
+  for (const b of [cr, sa]) {
+    assert.ok(b.lines.some((l) => /^\s*model\s*:\s*["']sonnet["']/.test(l)), `block at line ${b.line} must use model: "sonnet"`);
+  }
+  assert.ok(cr.line < sa.line, 'the code-reviewer block comes first');
+});
+
+test('review ai-review.md dispatches the security auditor only on securitySensitive: true, in the same message', () => {
+  const s = read(AI_REVIEW_REL);
+  const lines = s.split('\n');
+  const sa = reviewBlock(agentBlocks(s), 'envoy:security-audit');
+  assert.ok(sa, 'security-audit block missing');
+  const before = lines.slice(Math.max(0, sa.line - 15), sa.line - 1).join('\n');
+  assert.ok(/securitySensitive: true/.test(before), 'the security-audit block must be conditional on preflight printing securitySensitive: true');
+  assert.ok(/same message/i.test(s.replace(/\s+/g, ' ')), 'both reviewers must be dispatched in the same message');
+  assert.ok(/concurrently|in parallel/i.test(s), 'the text must say both run concurrently');
+});
+
+test('review ai-review.md dispatch prompts carry range, acceptance criteria, relevance, patterns, mistakes and the JSON instruction', () => {
+  const s = read(AI_REVIEW_REL);
+  const blocks = agentBlocks(s);
+  for (const type of ['envoy:code-reviewer', 'envoy:security-audit']) {
+    const b = reviewBlock(blocks, type);
+    assert.ok(b, `${type} block missing`);
+    const t = b.lines.join('\n');
+    assert.ok(t.includes('baseSha..headSha'), `${type}: diff range baseSha..headSha`);
+    assert.ok(/acceptance criteria/i.test(t) && t.includes('.envoy-tasks/'), `${type}: task block acceptance criteria from .envoy-tasks/`);
+    assert.ok(t.includes('${relevanceBriefing}'), `${type}: \${relevanceBriefing}`);
+    assert.ok(t.includes('${KNOWN_PATTERNS}'), `${type}: \${KNOWN_PATTERNS}`);
+    assert.ok(/common mistakes/i.test(t), `${type}: stack common mistakes`);
+    assert.ok(/JSON array/.test(t) && /final message/i.test(t), `${type}: JSON array as the final message`);
+  }
+  assert.ok(reviewBlock(blocks, 'envoy:security-audit').lines.join('\n').includes('--source security-audit'),
+    'security-audit prompt names --source security-audit');
+});
+
+test('review ai-review.md runs findings init, add --source, retry once, then needs_validation', () => {
+  const s = read(AI_REVIEW_REL);
+  const flat = s.replace(/\s+/g, ' ');
+  assert.ok(/\$FINDINGS_CLI init \. --issue <[^>]+> --branch <[^>]+>/.test(s), 'Layer 1 starts with $FINDINGS_CLI init . --issue <n> --branch <b>');
+  assert.ok(/\$FINDINGS_CLI add \. \S+ --source code-reviewer/.test(s), 'saves the code-reviewer reply with add --source code-reviewer');
+  assert.ok(/\$FINDINGS_CLI add \. \S+ --source security-audit/.test(s), 'saves the security-audit reply with add --source security-audit');
+  assert.ok(/SendMessage/.test(s) && /once/i.test(flat) && /schema errors/i.test(flat), 'an invalid reply goes back once via SendMessage with the schema errors');
+  assert.ok(/second failure|fails again|second reply/i.test(flat), 'names the second failure');
+  assert.ok(/\$FINDINGS_CLI verdicts \./.test(s) && /"verdict"\s*:\s*"needs_validation"/.test(s), 'records the failure as a needs_validation finding via verdicts');
+  assert.ok(/"question"\s*:/.test(s), 'the needs_validation verdict carries a question');
+});
+
+test('review ai-review.md has no Security basics exclusion and no bare lib/review-findings.js path', () => {
+  const s = read(AI_REVIEW_REL);
+  assert.ok(!/Security basics/.test(s), 'Security basics exclusion must be gone');
+  assert.ok(!/lib\/review-findings\.js/.test(s), 'ai-review.md must reach the CLI only via $FINDINGS_CLI from SKILL.md');
+  assert.ok(/Style, naming and formatting \(Layer 0 work\)/.test(s), 'style, naming and formatting stay excluded');
+});
+
+test('review SKILL.md defines FINDINGS_CLI through the plugin root with the skill-dir fallback, and lists both spawns', () => {
+  const s = read('skills/review/SKILL.md');
+  assert.ok(/FINDINGS_CLI[^\n]*\$\{CLAUDE_PLUGIN_ROOT:-\$\{CLAUDE_SKILL_DIR\}\/\.\.\/\.\.\}\/lib\/review-findings\.js/.test(s),
+    'SKILL.md must define FINDINGS_CLI with ${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}/lib/review-findings.js');
+  assert.ok(/Layer 1: `envoy:code-reviewer`[^\n]*`envoy:security-audit`[^\n]*securitySensitive/.test(s), 'Spawns lists envoy:security-audit (when securitySensitive)');
+  const lines = frontmatterLines(s) || [];
+  assert.ok(lines.some((l) => /^\s+-\s+SendMessage\s*$/.test(l)), 'review allowed-tools must list SendMessage for the one retry');
+});
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
