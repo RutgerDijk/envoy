@@ -90,6 +90,13 @@ function skillFiles() {
     .filter((f) => fs.existsSync(f));
 }
 
+// Top-level agents/*.md files.
+function agentFiles() {
+  return fs.readdirSync(path.join(REPO_ROOT, 'agents'))
+    .filter((f) => f.endsWith('.md'))
+    .map((f) => path.join(REPO_ROOT, 'agents', f));
+}
+
 function escapeRe(str) {
   return str.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 }
@@ -350,12 +357,7 @@ test('fixture with frontmatter behind a BOM has frontmatter and is still scanned
 });
 
 test('no skill or agent frontmatter holds an unquoted value YAML would misparse', () => {
-  const files = [
-    ...skillFiles(),
-    ...fs.readdirSync(path.join(REPO_ROOT, 'agents'))
-      .filter((f) => f.endsWith('.md'))
-      .map((f) => path.join(REPO_ROOT, 'agents', f)),
-  ];
+  const files = [...skillFiles(), ...agentFiles()];
   assert.ok(files.length > 20, `expected skill and agent files, got ${files.length}`);
   const bare = files.filter((f) => !hasFrontmatter(f)).map((f) => path.relative(REPO_ROOT, f));
   assert.deepStrictEqual(bare, [], 'files without a frontmatter block are not scanned');
