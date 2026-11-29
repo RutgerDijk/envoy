@@ -296,7 +296,8 @@ test('default timeout plus the 15 s backstop stays under the Bash tool 600 s max
   const m = src.match(/const DEFAULT_AFFECTED_TIMEOUT_MS = ([\d *]+);/);
   assert.ok(m, 'DEFAULT_AFFECTED_TIMEOUT_MS not found');
   const ms = m[1].split('*').reduce((acc, x) => acc * Number(x.trim()), 1);
-  assert.ok(/timeout: timeoutMs \+ 15000/.test(src), 'backstop changed: update this test');
+  const runnerSrc = fs.readFileSync(path.join(REPO_ROOT, 'lib', 'affected-runner.js'), 'utf8');
+  assert.ok(/timeout: timeoutMs \+ 15000/.test(runnerSrc), 'backstop changed: update this test');
   assert.ok(ms + 15000 < 600000, `default ${ms} ms + 15 s backstop must be < 600000 ms`);
 });
 
