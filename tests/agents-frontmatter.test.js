@@ -190,5 +190,126 @@ test('security-audit.md presents OWASP and stack lists as places to look', () =>
   assert.ok(/places to look/i.test(securityText), 'must frame the lists as places to look');
 });
 
+// ---------------------------------------------------------------------------
+// code-reviewer.md content contract (#100 task-11)
+// ---------------------------------------------------------------------------
+// The code reviewer is review Layer 1's reviewer. It reports only findings with
+// a concrete case, as a JSON array in the review-findings shape, and its
+// exclusions match the ai-review.md dispatch prompt word for word.
+
+const CODE_REVIEWER = path.join(AGENTS_DIR, 'code-reviewer.md');
+const reviewerText = fs.existsSync(CODE_REVIEWER) ? fs.readFileSync(CODE_REVIEWER, 'utf8') : '';
+const AI_REVIEW = path.join(__dirname, '..', 'skills', 'review', 'layers', 'ai-review.md');
+const aiReviewText = fs.existsSync(AI_REVIEW) ? fs.readFileSync(AI_REVIEW, 'utf8') : '';
+
+// Bullets that follow the first "do not check" line, up to the first non-bullet line.
+function exclusionBullets(text) {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^\s*(#+\s*)?do not check\b/i.test(l));
+  if (start < 0) return [];
+  const out = [];
+  let i = start + 1;
+  while (i < lines.length && /^\s*$/.test(lines[i])) i++;
+  for (; i < lines.length; i++) {
+    const m = lines[i].match(/^\s*-\s+(.*)$/);
+    if (!m) break;
+    out.push(m[1].trim().replace(/\s+/g, ' ').toLowerCase());
+  }
+  return out.sort();
+}
+
+test('code-reviewer.md never says Layer 2', () => {
+  assert.ok(!/Layer 2/.test(reviewerText), 'remove every "Layer 2" mention');
+});
+
+test('code-reviewer.md frontmatter and body say Layer 1', () => {
+  const fm = parseFrontmatter(reviewerText) || {};
+  assert.ok(/Layer 1/.test(fm.description || ''), 'frontmatter description must say Layer 1');
+  const body = reviewerText.replace(/^---[\s\S]*?\n---\r?\n/, '');
+  assert.ok(/Layer 1/.test(body), 'body must say Layer 1');
+});
+
+test('code-reviewer.md names neither SOLID nor commit messages', () => {
+  assert.ok(!/SOLID/i.test(reviewerText), 'remove SOLID');
+  assert.ok(!/commit message/i.test(reviewerText), 'remove commit message');
+});
+
+test('code-reviewer.md expertise line names no stack', () => {
+  const line = reviewerText.split(/\r?\n/).find((l) => /^You are\b/.test(l));
+  assert.ok(line, 'must carry a "You are ..." expertise line');
+  for (const stack of [/\.NET/, /React/, /TypeScript/, /Azure/, /Node/i, /Python/i, /Java\b/]) {
+    assert.ok(!stack.test(line), `expertise line must not name ${stack}`);
+  }
+  assert.ok(/stack profiles?/i.test(reviewerText), 'must say stack profiles arrive with the dispatch');
+});
+
+test('code-reviewer.md drops the Critical/Important/Suggestions tiers', () => {
+  assert.ok(!/\*\*Critical\*\*|### Critical|Critical issues/i.test(reviewerText), 'remove the Critical tier');
+  assert.ok(!/\*\*Important\*\*|### Important|Important issues/i.test(reviewerText), 'remove the Important tier');
+  assert.ok(!/\*\*Suggestions\*\*|### Suggestions/i.test(reviewerText), 'remove the Suggestions tier');
+});
+
+test('code-reviewer.md reports only findings with a concrete case', () => {
+  assert.ok(/concrete case/i.test(reviewerText), 'must require a concrete case');
+  assert.ok(/not reported/i.test(reviewerText), 'must say a finding without one is not reported');
+  assert.ok(/input or state/i.test(reviewerText), 'must define a concrete case as an input or state');
+  assert.ok(/wrong result/i.test(reviewerText), 'must tie the concrete case to a wrong result');
+});
+
+test('code-reviewer.md outputs a JSON array in the review-findings shape', () => {
+  assert.ok(/JSON array/i.test(reviewerText), 'must name a JSON array as the output');
+  assert.ok(reviewerText.includes('lib/schemas/review-findings.json'), 'must name the findings schema');
+  assert.ok(reviewerText.includes('source: code-reviewer'), 'must name source: code-reviewer');
+  for (const field of ['file', 'line', 'claim', 'what', 'why', 'fix', 'ifSkipped', 'level']) {
+    assert.ok(reviewerText.includes(`"${field}"`), `must name the "${field}" field`);
+  }
+  for (const level of ['issue', 'concern', 'note']) {
+    assert.ok(reviewerText.includes(`"${level}"`), `must name the "${level}" level`);
+  }
+  assert.ok(reviewerText.includes('[]'), 'must say an empty array is valid output');
+});
+
+test('code-reviewer.md JSON example is a valid findings array', () => {
+  const m = reviewerText.match(/```json\r?\n([\s\S]*?)\r?\n```/);
+  assert.ok(m, 'must carry a fenced ```json example');
+  const arr = JSON.parse(m[1]);
+  assert.ok(Array.isArray(arr) && arr.length > 0, 'example must be a non-empty array');
+  const FIELDS = ['claim', 'file', 'fix', 'ifSkipped', 'level', 'line', 'what', 'why'];
+  arr.forEach((f, i) => {
+    assert.deepStrictEqual(Object.keys(f).sort(), FIELDS, `example[${i}] must have exactly the eight fields`);
+    assert.ok(Number.isInteger(f.line) && f.line >= 0, `example[${i}].line must be an integer >= 0`);
+    assert.ok(['issue', 'concern', 'note'].includes(f.level), `example[${i}].level must be issue|concern|note`);
+  });
+  const { validate } = require('../lib/validate-schema.js');
+  const doc = {
+    $schemaVersion: '1',
+    issueNumber: 1,
+    branch: 'example',
+    pass: 1,
+    findings: arr.map((f, i) => ({ id: `code-reviewer-1-${i + 1}`, source: 'code-reviewer', resolution: 'open', ...f })),
+  };
+  const { valid, errors } = validate('review-findings', doc);
+  assert.ok(valid, `example must validate against review-findings: ${JSON.stringify(errors)}`);
+});
+
+test('code-reviewer.md excludes style and naming as Layer 0 work', () => {
+  const bullets = exclusionBullets(reviewerText);
+  assert.ok(bullets.length > 0, 'must carry a "Do not check" bullet list');
+  assert.ok(bullets.some((b) => /style/.test(b) && /naming/.test(b) && /layer 0/.test(b)), 'must exclude style and naming as Layer 0 work');
+});
+
+test('code-reviewer.md exclusions equal the ai-review.md dispatch exclusions', () => {
+  const agent = exclusionBullets(reviewerText);
+  const dispatch = exclusionBullets(aiReviewText);
+  assert.ok(dispatch.length > 0, 'ai-review.md dispatch must carry a "DO NOT check" bullet list');
+  assert.deepStrictEqual(agent, dispatch, 'exclusion lists must be the same items');
+});
+
+test('ai-review.md dispatch asks for the review-findings JSON array', () => {
+  assert.ok(/JSON array/i.test(aiReviewText), 'dispatch must ask for a JSON array');
+  assert.ok(aiReviewText.includes('source: code-reviewer'), 'dispatch must name source: code-reviewer');
+  assert.ok(!/- Concern: <file>:<line>/.test(aiReviewText), 'dispatch must drop the prose Pass/Concern/Issue format');
+});
+
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed > 0 ? 1 : 0);
