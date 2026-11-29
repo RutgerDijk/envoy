@@ -326,6 +326,37 @@ test('a working copy owned by a LIVE pid (a concurrent Stop) is neither merged n
   assert.strictEqual(fs.readFileSync(live, 'utf8'), liveText, 'live copy must stay untouched');
 });
 
+test('a working copy older than any live run is merged even if its pid is alive (pid reuse)', () => {
+  const dir = makeRepo();
+  write(dir, 'src/c.js', 'c\n');
+  // process.pid is alive, standing in for an unrelated process that reused a SIGKILLed run's pid.
+  const old = path.join(dir, '.envoy', 'stop-verify', `pending.${process.pid}.txt`);
+  write(dir, path.relative(dir, old), JSON.stringify(path.join(dir, 'src/c.js')) + '\n');
+  const tenMinAgo = (Date.now() - 10 * 60 * 1000) / 1000;
+  fs.utimesSync(old, tenMinAgo, tenMinAgo);
+  assert.strictEqual(stop(dir).code, 0);
+  assert.deepStrictEqual(runs(dir), [['src/c.js']], 'stranded copy merged and checked');
+  assert.ok(!fs.existsSync(old), 'stranded copy removed');
+});
+
+test('claiming refreshes the working copy mtime, so an old pending.txt is not taken as stale mid-run', () => {
+  const dir = makeRepo('# P\n\n## Test Command\n\naffected: node mtime.js\n');
+  write(dir, 'mtime.js', [
+    "const fs = require('fs'); const path = require('path');",
+    "const d = path.join('.envoy', 'stop-verify');",
+    "const copy = fs.readdirSync(d).find((f) => /^pending\\.\\d+\\.txt$/.test(f));",
+    "fs.writeFileSync('age.txt', String(Date.now() - fs.statSync(path.join(d, copy)).mtimeMs));",
+    '',
+  ].join('\n'));
+  edit(dir, 'src/a.js');
+  const p = path.join(dir, PENDING);
+  const tenMinAgo = (Date.now() - 10 * 60 * 1000) / 1000;
+  fs.utimesSync(p, tenMinAgo, tenMinAgo);
+  assert.strictEqual(stop(dir).code, 0);
+  const age = Number(fs.readFileSync(path.join(dir, 'age.txt'), 'utf8'));
+  assert.ok(age < 60 * 1000, `working copy mtime refreshed on claim (age ${age} ms)`);
+});
+
 test('claimed copy that cannot be read is kept, not deleted', () => {
   if (process.getuid && process.getuid() === 0) return; // root reads mode-000 files: cannot force the failure
   const dir = makeRepo();
