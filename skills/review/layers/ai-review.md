@@ -278,8 +278,10 @@ Agent({
   <paste the JSON printed by $FINDINGS_CLI rejected .>
 
   When a finding repeats a previous-pass rejection, match it to the earlier
-  rejection and return "rejected" with that reason, unless the code at that
-  line changed so the reason no longer holds. An earlier rejection whose
+  rejection, then re-verify the earlier reason against the current code
+  (the line, its callees and the inputs that reach it). Reuse it only if it
+  still holds and return "rejected" with that reason; otherwise judge the
+  finding fresh. An earlier rejection whose
   reason is "duplicate of …" is never reused; judge that finding from the
   code. The previous-pass list is reference only: return verdicts only for
   ids in the findings-to-judge list.

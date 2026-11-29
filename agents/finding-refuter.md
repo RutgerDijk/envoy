@@ -46,9 +46,11 @@ Confirm one of them and reject each other copy with the reason
 ### Earlier rejections
 
 When a finding repeats a finding rejected in a previous pass (same file,
-same defect), return `"rejected"` with the earlier rejection's reason —
-unless the code at that line has changed so that the earlier reason no
-longer holds. In that case judge it again from the code.
+same defect), match it to that earlier rejection, but do not copy the
+reason just because the line looks unchanged. Re-verify the earlier reason
+against the current code: the line, its callees and the inputs that reach
+it. Reuse it only if it still holds, and return `"rejected"` with that
+reason. If it no longer holds, judge the finding fresh from the code.
 
 An earlier rejection whose reason is `duplicate of …` is never reused: the
 finding it pointed at is not carried into the next pass, so judge the
@@ -65,6 +67,9 @@ Every verdict carries a `"tier"`:
 - `"floor"` — a failing test, build break, data loss, confirmed security finding, or an acceptance behaviour without a test. Must be fixed.
 - `"reflex"` — everything that should normally be fixed.
 - `"finish"` — advisory items: real, but fixing them is optional.
+
+A confirmed security finding is `"floor"` regardless of how likely
+exploitation seems.
 
 For a `"rejected"` verdict, give the tier the finding would have had if it
 held. For `"needs_validation"`, give the tier it would have if confirmed.
