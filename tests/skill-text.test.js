@@ -920,6 +920,47 @@ test('review SKILL.md defines FINDINGS_CLI through the plugin root with the skil
   assert.ok(lines.some((l) => /^\s+-\s+SendMessage\s*$/.test(l)), 'review allowed-tools must list SendMessage for the one retry');
 });
 
+// Text of ai-review.md from a heading line up to the next heading of the given levels.
+function aiReviewSection(headingRe, stopRe) {
+  const s = read(AI_REVIEW_REL);
+  const m = s.match(headingRe);
+  if (!m) return '';
+  const rest = s.slice(m.index + m[0].length);
+  const stop = rest.search(stopRe);
+  return stop < 0 ? rest : rest.slice(0, stop);
+}
+const L1_STEP1 = () => aiReviewSection(/^### Step 1\b.*$/m, /^#{2,3} /m);
+const L1_DISPATCH = () => aiReviewSection(/^### Step 2\b.*$/m, /^#{2,3} Step 3\b|^## /m);
+const L1_SAVE = () => aiReviewSection(/^### Step 3\b.*$/m, /^## /m);
+
+test('review Layer 1 dispatch step holds the securitySensitive condition and the same-message rule', () => {
+  const t = L1_DISPATCH();
+  assert.ok(t, 'ai-review.md must carry a "### Step 2" dispatch step');
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/securitySensitive: true/.test(t), 'the dispatch step names securitySensitive: true');
+  assert.ok(/same message/i.test(flat), 'the dispatch step says both go in the same message');
+  assert.ok(/subagent_type: "envoy:security-audit"/.test(t), 'the security-audit block sits in the dispatch step');
+});
+
+test('review Layer 1 Step 1 says to expand $FINDINGS_CLI to the full command before running', () => {
+  const flat = L1_STEP1().replace(/\s+/g, ' ');
+  assert.ok(/expand `?\$FINDINGS_CLI`? to the full command/i.test(flat), 'Step 1 must say to expand $FINDINGS_CLI to the full command from SKILL.md');
+  assert.ok(/runs nothing/i.test(flat), 'Step 1 must say a literal $FINDINGS_CLI runs nothing');
+});
+
+test('review Layer 1 Step 3 saves replies to reply-<source>.json, retries via the agent id, and finds the id', () => {
+  const t = L1_SAVE();
+  assert.ok(t, 'ai-review.md must carry a "### Step 3" save step');
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(t.includes('.envoy/review/reply-<source>.json'), 'Step 3 names .envoy/review/reply-<source>.json');
+  assert.ok(/SendMessage to the agent id returned by that reviewer's Agent call/i.test(flat), 'retry goes via SendMessage to the reviewer agent id');
+  assert.ok(/once/i.test(flat) && /schema errors/i.test(flat), 'retry happens once with the schema errors');
+  assert.ok(/node -e '[^']*findings\.json[^']*\.id\)'/.test(t), 'Step 3 carries the id-lookup one-liner');
+  assert.ok(/--source security-audit[^\n]*only if the auditor was dispatched|only if the auditor was dispatched[^\n]*\n[^\n]*--source security-audit/i.test(t),
+    'the security-audit add line is marked only if the auditor was dispatched');
+  assert.ok(/overwrite on every pass; never reuse a file from an earlier pass/i.test(flat), 'reply/verdict files are overwritten every pass');
+});
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
