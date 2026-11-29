@@ -406,7 +406,10 @@ test('finding-refuter.md names the three tiers and the floor list', () => {
 
 test('finding-refuter.md handles duplicates and earlier rejections', () => {
   assert.ok(/duplicate of <id>/.test(refuterText), 'a duplicate is rejected with reason "duplicate of <id>"');
-  assert.ok(/earlier rejection|rejected in an earlier pass|previous pass/i.test(refuterFlat), 'must match a repeated finding to its earlier rejection');
+  assert.ok(/re-verify the earlier reason against the current code/i.test(refuterFlat), 'must re-verify an earlier reason against the current code');
+  assert.ok(/callees/i.test(refuterFlat) && /inputs that reach it/i.test(refuterFlat), 're-verify covers the line, its callees and the inputs that reach it');
+  assert.ok(/reuse it only if it still holds/i.test(refuterFlat), 'reuse an earlier reason only if it still holds');
+  assert.ok(!/unless the code at that line has changed/i.test(refuterFlat), 'an unchanged line alone is not a reason to reuse');
 });
 
 test('finding-refuter.md never reuses a carried duplicate rejection and judges only the sent findings', () => {
@@ -419,6 +422,27 @@ test('finding-refuter.md never reuses a carried duplicate rejection and judges o
   assert.ok(/duplicate of" is never reused|duplicate of …" is never reused/i.test(prompt), 'the dispatch prompt says a duplicate rejection is never reused');
   assert.ok(/reference only/i.test(prompt) && /only for (the )?ids in the findings[- ]to[- ]judge list/i.test(prompt),
     'the dispatch prompt limits verdicts to the findings to judge');
+});
+
+test('finding-refuter.md makes a confirmed security finding floor regardless of exploit likelihood', () => {
+  assert.ok(/confirmed security finding is `?"?floor"?`? regardless of how likely exploitation seems/i.test(refuterFlat),
+    'must say a confirmed security finding is floor regardless of how likely exploitation seems');
+});
+
+test('ai-review.md refuter prompt re-verifies earlier reasons instead of copying them', () => {
+  const ref = aiReviewText.slice(aiReviewText.indexOf('subagent_type: "envoy:finding-refuter"'));
+  const prompt = ref.slice(0, ref.indexOf('\n})')).replace(/\s+/g, ' ');
+  assert.ok(/re-verify the earlier reason against the current code/i.test(prompt), 'dispatch prompt must re-verify the earlier reason');
+  assert.ok(/reuse it only if it still holds/i.test(prompt), 'dispatch prompt reuses an earlier reason only if it still holds');
+  assert.ok(!/unless the code at that line changed/i.test(prompt), 'dispatch prompt must drop the unchanged-line shortcut');
+});
+
+test('finding-refuter Copilot template carries the re-verify, duplicate-of and reference-only rules', () => {
+  const tpl = fs.readFileSync(path.join(__dirname, '..', 'adapters', 'copilot', 'templates', 'agents', 'finding-refuter.agent.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.ok(/re-verify the earlier reason against the current code/i.test(tpl), 'template must re-verify earlier reasons');
+  assert.ok(/duplicate of …`? is never reused/i.test(tpl), 'template must never reuse a duplicate-of rejection');
+  assert.ok(/previous-pass list is reference only/i.test(tpl), 'template must say the previous-pass list is reference only');
+  assert.ok(/regardless of how likely exploitation seems/i.test(tpl), 'template must keep the security floor rule');
 });
 
 test('finding-refuter.md outputs exactly one fenced json block naming review-findings.js verdicts', () => {
