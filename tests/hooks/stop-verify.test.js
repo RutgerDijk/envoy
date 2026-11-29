@@ -452,7 +452,8 @@ test('timeout counts as a failure (would-block in observe)', () => {
   write(dir, 'hang.js', "require('fs').appendFileSync('runs.jsonl', '[]\\n'); setTimeout(() => {}, 60000);\n");
   edit(dir, 'src/a.js');
   const started = Date.now();
-  const r = stop(dir, { ENVOY_STOP_VERIFY_TIMEOUT_MS: '500' });
+  // 3 s, not less: under load the shell + node start can take over 500 ms, and a kill before hang.js runs leaves no runs.jsonl line.
+  const r = stop(dir, { ENVOY_STOP_VERIFY_TIMEOUT_MS: '3000' });
   assert.strictEqual(r.code, 0, r.stderr);
   assert.ok(Date.now() - started < 10000, 'timeout must stop the command');
   assert.strictEqual(runs(dir).length, 1, 'command should have started');
