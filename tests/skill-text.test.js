@@ -211,7 +211,7 @@ const YAML_INDICATOR_START = /^[[{*&!|>%@`]/;
 const BLOCK_SCALAR_HEADER = /^[|>][+-]?[0-9]?[+-]?\s*$/;
 
 function frontmatterLines(content) {
-  const m = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  const m = content.replace(/^\uFEFF/, '').match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   return m ? m[1].split(/\r?\n/) : [];
 }
 
@@ -234,8 +234,11 @@ function scanFrontmatterQuoting(file) {
   return hits;
 }
 
-// Stub — replaced in the fix commit.
-function hasFrontmatter(_file) { return true; }
+// A file with no frontmatter block yields no lines, so the quoting scan
+// would pass it silently; the repo scan asserts this is true first.
+function hasFrontmatter(file) {
+  return frontmatterLines(fs.readFileSync(file, 'utf8')).some((l) => l.trim() !== '');
+}
 
 function checkSkillSize(file) {
   const size = fs.statSync(file).size;
@@ -243,10 +246,11 @@ function checkSkillSize(file) {
 }
 
 // steps/x.md and layers/x.md resolve against the skill folder wherever they
-// appear. preflight.js and write-tasks.js count as references only when the
+// appear; a longer name such as steps/x.md.bak is not a mention of x.md, but
+// a sentence-ending period is allowed. preflight.js and write-tasks.js count as references only when the
 // path is anchored to the folder (${CLAUDE_SKILL_DIR}/ or skills/<name>/);
 // a bare name is prose about another skill's script.
-const STEP_REF = /\b(?:steps|layers)\/[A-Za-z0-9_.-]+\.md\b/g;
+const STEP_REF = /\b(?:steps|layers)\/[A-Za-z0-9_.-]+\.md(?!\.?[A-Za-z0-9_-])/g;
 const SCRIPT_REF = /(?:\$\{CLAUDE_SKILL_DIR\}|skills\/([a-z0-9-]+))\/(preflight\.js|write-tasks\.js)\b/g;
 
 function checkSkillLayout(skillDir) {
