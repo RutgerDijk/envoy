@@ -682,6 +682,108 @@ test('review cleanup layer requires a clean tree before each category and revert
   assert.ok(/rm -- "<[^>]+>"/.test(s), 'untracked files go by rm -- "<file>"');
 });
 
+// --- every Agent dispatch names its model (#100 task-16) --------------------
+
+// An `Agent({` block runs from the line holding `Agent({` to the first later
+// line whose trimmed text starts with `})`. Prompt templates inside a block
+// never start a line with `})`, so a `})` mid-line (e.g. inside a template
+// string) does not end the block. An unterminated block runs to EOF.
+function agentBlocks(content) {
+  const lines = content.split('\n');
+  const blocks = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].includes('Agent({')) continue;
+    let end = lines.length - 1;
+    for (let j = i + 1; j < lines.length; j++) {
+      if (/^\s*\}\)/.test(lines[j])) { end = j; break; }
+    }
+    blocks.push({ line: i + 1, lines: lines.slice(i, end + 1) });
+    i = end;
+  }
+  return blocks;
+}
+
+// Returns one { file, line } per Agent({ block without a `model:` line.
+function scanAgentModel(file) {
+  return agentBlocks(fs.readFileSync(file, 'utf8'))
+    .filter((b) => !b.lines.some((l) => /^\s*model\s*:/.test(l)))
+    .map((b) => ({ file, line: b.line }));
+}
+
+function formatAgentModel(hits) {
+  return hits.map((h) => `${path.relative(REPO_ROOT, h.file)}:${h.line}: Agent({ without model:`).join('\n');
+}
+
+test('fixture Agent({ block without model: is flagged with file and line', () => {
+  const file = fixture('# S\n\n```\nAgent({\n  description: "x",\n  prompt: `y`\n})\n```\n');
+  const hits = scanAgentModel(file);
+  assert.strictEqual(hits.length, 1, formatAgentModel(hits));
+  assert.strictEqual(hits[0].file, file);
+  assert.strictEqual(hits[0].line, 4);
+});
+
+test('fixture Agent({ block with model: passes', () => {
+  const file = fixture('```\nAgent({\n  model: "sonnet",\n  prompt: `y`\n})\n```\n');
+  assert.deepStrictEqual(scanAgentModel(file), []);
+});
+
+test('fixture model: line outside a block does not satisfy the block', () => {
+  const file = fixture('model: "opus"\n\nAgent({\n  prompt: `y`\n})\n\nmodel: "sonnet"\n');
+  const hits = scanAgentModel(file);
+  assert.strictEqual(hits.length, 1, formatAgentModel(hits));
+  assert.strictEqual(hits[0].line, 3);
+});
+
+test('fixture `})` inside a template string mid-line does not end the block', () => {
+  const file = fixture('Agent({\n  prompt: `call f({a}) and g({})`,\n  model: "haiku"\n})\n');
+  assert.deepStrictEqual(scanAgentModel(file), []);
+});
+
+test('fixture with several blocks flags only the one without model:', () => {
+  const file = fixture('Agent({\n  model: "opus"\n})\nAgent({\n  prompt: `x`\n})\n');
+  const hits = scanAgentModel(file);
+  assert.deepStrictEqual(hits.map((h) => h.line), [4]);
+});
+
+test('every Agent({ block in skills/ carries a model: line', () => {
+  const files = listMarkdown(path.join(REPO_ROOT, 'skills'));
+  const hits = files.flatMap((f) => scanAgentModel(f));
+  assert.strictEqual(hits.length, 0, `Agent dispatch without model:\n${formatAgentModel(hits)}`);
+});
+
+test('pickup prompts.md dispatches implementer on opus, both reviewers on sonnet', () => {
+  const s = read('skills/pickup/steps/prompts.md');
+  const models = agentBlocks(s).map((b) => {
+    const m = b.lines.join('\n').match(/^\s*model\s*:\s*["']([a-z]+)["']/m);
+    return m && m[1];
+  });
+  assert.deepStrictEqual(models, ['opus', 'sonnet', 'sonnet']);
+  assert.ok(!/advisory text only/i.test(s), 'the "model tier is advisory text only" line must be gone');
+  assert.ok(!/does\s+not\s+change\s+the\s+Agent\s+tool's\s+model/i.test(s), 'no line may say the model is not changed');
+});
+
+test('pickup tdd.md no longer calls the model tier advisory', () => {
+  const s = read('skills/pickup/steps/tdd.md');
+  assert.ok(!/model tier is advisory/i.test(s.replace(/\s+/g, ' ')), 'tdd.md must not call the model tier advisory');
+});
+
+test('pickup tdd.md caps fix rounds at three, fresh implementer on round 3, then stops and asks', () => {
+  const s = read('skills/pickup/steps/tdd.md').replace(/\s+/g, ' ');
+  assert.ok(/round 1 and round 2[^.]*same implementer/i.test(s), 'rounds 1 and 2 go to the same implementer');
+  assert.ok(/SendMessage/.test(s), 'rounds 1 and 2 continue the implementer via SendMessage');
+  assert.ok(/round 3[^.]*fresh implementer[^.]*no history/i.test(s), 'round 3 goes to a fresh implementer with no history');
+  assert.ok(/after round 3[^.]*AskUserQuestion/i.test(s), 'after round 3 pickup stops and asks via AskUserQuestion');
+  assert.ok(/only the findings still open/i.test(s), 're-review covers only the open findings');
+  assert.ok(/only the reviewer[^.]*raised/i.test(s), 're-review runs only the reviewer that raised them');
+  assert.ok(!/dispatch ONE fix round/.test(s), 'the old one-fix-round rule is gone');
+});
+
+test('dispatching-parallel-agents.md: each of its three dispatch examples names a model', () => {
+  const blocks = agentBlocks(read('skills/envoy-authoring/steps/dispatching-parallel-agents.md'));
+  assert.strictEqual(blocks.length, 3);
+  for (const b of blocks) assert.ok(b.lines.some((l) => /^\s*model\s*:/.test(l)), `block at line ${b.line} has no model:`);
+});
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
