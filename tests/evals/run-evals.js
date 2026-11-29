@@ -185,12 +185,19 @@ function printResults(skill, results) {
   return { pass, fail, pend };
 }
 
+// Every folder under tests/evals/ that holds a scenarios.json.
+function defaultSkills() {
+  return fs.readdirSync(__dirname)
+    .filter((d) => fs.existsSync(path.join(__dirname, d, 'scenarios.json')))
+    .sort();
+}
+
 function main(argv) {
   const args = argv.slice(2);
   const skillFlagIdx = args.indexOf('--skill');
   const skills = skillFlagIdx >= 0
     ? [args[skillFlagIdx + 1]]
-    : ['review', 'pickup', 'finalize', 'fix-ci', 'coderabbit-pr-review', 'wiki-sync'];
+    : defaultSkills();
 
   let totalFail = 0;
   for (const skill of skills) {
@@ -207,6 +214,7 @@ function main(argv) {
 }
 
 module.exports = {
+  defaultSkills,
   loadScenarios,
   applySetup,
   parseStatus,
