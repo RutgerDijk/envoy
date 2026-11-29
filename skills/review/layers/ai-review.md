@@ -36,6 +36,9 @@ with the `## Common Mistakes` section paths of the detected stack profiles.
 
 ### Step 1: Start the findings file
 
+Expand `$FINDINGS_CLI` to the full command from SKILL.md before running:
+a literal `$FINDINGS_CLI` in a fresh shell runs nothing.
+
 Run, with the issue number and branch preflight printed from the pickup
 handoff:
 
@@ -165,10 +168,12 @@ Agent({
 For each reviewer's final message, take the content of its single fenced
 json block and save it with the Write tool to
 `.envoy/review/reply-<source>.json` (`<source>` is `code-reviewer` or
-`security-audit`). Then add it to the findings file:
+`security-audit`). Overwrite on every pass; never reuse a file from an
+earlier pass. Then add it to the findings file:
 
 ```bash
 $FINDINGS_CLI add . .envoy/review/reply-code-reviewer.json --source code-reviewer
+# only if the auditor was dispatched:
 $FINDINGS_CLI add . .envoy/review/reply-security-audit.json --source security-audit
 ```
 
@@ -177,8 +182,9 @@ exits 1 and prints the schema errors when the reply is not valid JSON or
 not an array in the finding shape (a missing json block counts as invalid).
 
 **Invalid reply — retry once.** Send the reply back to the same reviewer
-once with SendMessage, quoting the printed schema errors and asking for the
-corrected array as one fenced json block. Save the new reply and run `add`
+once with SendMessage to the agent id returned by that reviewer's Agent
+call, quoting the printed schema errors and asking for the corrected array
+as one fenced json block. Save the new reply and run `add`
 again.
 
 **Second failure — record it, do not retry again.** If the second reply
@@ -210,7 +216,8 @@ mark it `needs_validation`:
    node -e 'const d=require("./.envoy/review/findings.json");const f=d.findings.filter(x=>x.source===process.argv[1]);console.log(f[f.length-1].id)' <source>
    ```
 
-4. Write `.envoy/review/verdict-<source>.json` and apply it:
+4. Write `.envoy/review/verdict-<source>.json` (overwrite on every pass;
+   never reuse a file from an earlier pass) and apply it:
 
    ```json
    [{ "id": "<id>", "verdict": "needs_validation", "question": "Reviewer <source> failed to return valid findings JSON twice. Re-run it or review its areas by hand?" }]
