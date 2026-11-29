@@ -14,6 +14,8 @@ allowed-tools:
   - Glob
   - Skill
   - Agent
+  - SendMessage
+  - AskUserQuestion
 ---
 
 ## Briefing

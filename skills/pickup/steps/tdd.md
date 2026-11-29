@@ -151,7 +151,8 @@ For each task:
    point can't be reconciled by that split, don't silently pick a
    side — raise it to the user and wait for a decision before
    dispatching the fix round.
-5. **Fix rounds — at most three.** If the merged list has issues, send
+5. **Fix rounds — at most three.** A round is one fix by the implementer
+   plus the re-review of the findings still open. If the merged list has issues, send
    the full merged list of open findings to the implementer as one fix
    round (not two separate fix-and-re-review cycles):
    - **Round 1 and round 2** go to the same implementer agent — continue
