@@ -44,10 +44,13 @@ handoff:
 
 ```bash
 $FINDINGS_CLI init . --issue <issue> --branch <branch>
+rm -f .envoy/review/l1-base
 ```
 
 `init` starts a new pass. On a re-run for the same branch it carries only
-rejected and waived findings forward.
+rejected and waived findings forward. Removing `.envoy/review/l1-base`
+clears the fix base of an earlier pass; Apply Fixes writes a new one before
+this pass's first fix.
 
 ### Step 2: Dispatch the reviewers in the same message
 
