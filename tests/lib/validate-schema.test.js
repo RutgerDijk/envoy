@@ -159,6 +159,7 @@ const expectedSchemas = [
   'finalize-state',
   'search-decision',
   'active-skill',
+  'review-findings',
 ];
 
 for (const name of expectedSchemas) {
@@ -207,6 +208,67 @@ test('handoff-review-to-finalize passes once a "tests" entry is present', () => 
   };
   const result = validate('handoff-review-to-finalize', base);
   assert.strictEqual(result.valid, true, `expected validation to pass: ${JSON.stringify(result.errors)}`);
+});
+
+section('review-findings schema');
+
+function sampleFindings() {
+  return {
+    $schemaVersion: '1',
+    issueNumber: 100,
+    branch: 'feature/x',
+    pass: 1,
+    findings: [
+      {
+        id: 'code-reviewer-1-1',
+        source: 'code-reviewer',
+        file: 'lib/a.js',
+        line: 12,
+        claim: 'null deref',
+        what: 'x may be null',
+        why: 'crash on empty input',
+        fix: 'guard x',
+        ifSkipped: 'crash',
+        level: 'issue',
+        verdict: 'confirmed',
+        tier: 'reflex',
+        evidence: 'repro',
+        resolution: 'fixed',
+        commitSha: 'abc123',
+      },
+    ],
+  };
+}
+
+test('review-findings accepts a valid findings file', () => {
+  const result = validate('review-findings', sampleFindings());
+  assert.strictEqual(result.valid, true, JSON.stringify(result.errors));
+});
+
+test('review-findings rejects a missing pass and a bad finding enum', () => {
+  const doc = sampleFindings();
+  delete doc.pass;
+  doc.findings[0].source = 'linter';
+  doc.findings[0].level = 'blocker';
+  delete doc.findings[0].ifSkipped;
+  const result = validate('review-findings', doc);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.errors.some(e => e.includes('pass')), JSON.stringify(result.errors));
+  assert.ok(result.errors.some(e => e.includes('source')), JSON.stringify(result.errors));
+  assert.ok(result.errors.some(e => e.includes('level')), JSON.stringify(result.errors));
+  assert.ok(result.errors.some(e => e.includes('ifSkipped')), JSON.stringify(result.errors));
+});
+
+test('review-findings rejects unknown verdict, tier and resolution values', () => {
+  const doc = sampleFindings();
+  doc.findings[0].verdict = 'maybe';
+  doc.findings[0].tier = 'later';
+  doc.findings[0].resolution = 'ignored';
+  const result = validate('review-findings', doc);
+  assert.strictEqual(result.valid, false);
+  for (const k of ['verdict', 'tier', 'resolution']) {
+    assert.ok(result.errors.some(e => e.includes(k)), `${k}: ${JSON.stringify(result.errors)}`);
+  }
 });
 
 // ═══════════════════════════════════════════════════════════════════
