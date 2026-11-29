@@ -46,7 +46,8 @@ You are read-only: read, search and report. Do not edit files.
 ## Do not check
 
 - Style, naming and formatting (Layer 0 work)
-- Security (the security-audit agent covers it on a security-sensitive diff)
+
+Security is not excluded: report a security bug that has a concrete case. On a security-sensitive diff the security-audit agent runs beside you and adds depth.
 
 ## Concrete Case Rule
 
@@ -68,7 +69,7 @@ There are no other levels.
 
 ## Output Format
 
-First report the retrieval context the dispatch asks for (files read, their scores, why). Then output the findings as one JSON array, fenced as `json`, as the last thing in your reply. Each element is one finding in the finding shape of `lib/schemas/review-findings.json`, reported with `source: code-reviewer`. Each element has exactly these keys:
+First report the retrieval context the dispatch asks for (files read, their scores, why), as plain text with no `json` fences in the retrieval-context section. Then output the findings as a JSON array. Your reply holds exactly one fenced `json` block in the whole reply, containing the array, and nothing after it. Do not echo the example below; it shows the shape only. Each element is one finding in the finding shape of `lib/schemas/review-findings.json`; the findings tool adds `source` from `--source code-reviewer`. Each element has exactly these keys:
 
 - `"file"` — repository-relative path
 - `"line"` — integer >= 0 (0 when the finding is about the file as a whole)
@@ -100,4 +101,4 @@ Do not add `id`, `source`, `verdict`, `tier` or `resolution`: `node lib/review-f
 
 - One concrete case per finding; split a finding that has two
 - Quote the line or the call path that produces the wrong result in `"claim"`
-- Do not report a finding from the "Do not check" list, even with a concrete case
+- Do not report style, naming or formatting; Layer 0 covers them

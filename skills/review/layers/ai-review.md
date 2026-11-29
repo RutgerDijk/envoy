@@ -59,12 +59,12 @@ Agent({
   Focus areas:
   1. Spec/acceptance criteria compliance
   2. TDD verification: git log shows test commits before implementation?
-  3. Codebase pattern consistency (informed by retrieved context)
-  4. Stack profile common mistakes
+  3. Correctness: an input, state or order of calls that produces a wrong result
+  4. Codebase pattern consistency (informed by retrieved context)
+  5. Stack profile common mistakes
 
   Do not check:
   - Style, naming and formatting (Layer 0 work)
-  - Security (the security-audit agent covers it on a security-sensitive diff)
 
   Report a finding only when it has a concrete case: an input or state
   that produces a wrong result. A finding with no concrete case is not
@@ -77,16 +77,20 @@ Agent({
   - <file> (<score>) — <reason>
 
   **Review findings:** a JSON array in the finding shape of
-  lib/schemas/review-findings.json (source: code-reviewer). Each element
-  has exactly "file", "line" (integer >= 0), "claim" (the concrete case),
-  "what", "why", "fix", "ifSkipped" and "level" ("issue" | "concern" |
-  "note"). Output [] when nothing qualifies.
-  Put the JSON array as the last thing in your reply.
+  lib/schemas/review-findings.json (the findings tool adds source from
+  --source code-reviewer). Each element has exactly "file", "line"
+  (integer >= 0), "claim" (the concrete case), "what", "why", "fix",
+  "ifSkipped" and "level" ("issue" | "concern" | "note"). Output [] when
+  nothing qualifies. Fence it: exactly one fenced json block in the whole reply,
+  containing the array, and nothing after it.
   `
 })
 ```
 
 ## Apply Fixes from Layer 1
+
+Take the single fenced json block from the reviewer's reply and parse it as
+the findings array; act on its findings.
 
 For each finding:
 - **Obvious fixes** — apply immediately
