@@ -170,7 +170,7 @@ EOF
 
 # 3. write-tasks.js writes the local (gitignored) .envoy-tasks/<n>.json AND
 #    prints the issue-ready markdown (human ## Tasks section + machine block).
-TASKS_MD=$(node "$(dirname "$0")/write-tasks.js" "$ISSUE_NUMBER" /tmp/envoy-tasks-payload.json)
+TASKS_MD=$(node "${CLAUDE_SKILL_DIR}/write-tasks.js" "$ISSUE_NUMBER" /tmp/envoy-tasks-payload.json)
 
 # 4. Append the rendered tasks (single source) to the issue body.
 #    The issue block IS the handoff — nothing is committed.
@@ -188,7 +188,7 @@ appended below it. Use `--body-file`, never an inline `--body`.
 
 ```bash
 ISSUE_NUMBER=<n>   # from "MODE: existing-issue #<n>"
-TASKS_MD=$(node "$(dirname "$0")/write-tasks.js" "$ISSUE_NUMBER" /tmp/envoy-tasks-payload.json)
+TASKS_MD=$(node "${CLAUDE_SKILL_DIR}/write-tasks.js" "$ISSUE_NUMBER" /tmp/envoy-tasks-payload.json)
 BODY_FILE=$(mktemp)
 {
   gh issue view "$ISSUE_NUMBER" --json body -q .body   # original text, re-fetched now

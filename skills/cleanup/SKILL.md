@@ -56,7 +56,7 @@ This is a cleanup operation. Mistakes here mean lost work. Execute exactly.
 ```bash
 BRANCH=$(git branch --show-current)
 WORKTREE_PATH=$(pwd)
-MAIN_REPO=$(git worktree list | grep -v ".worktrees" | awk '{print $1}')
+MAIN_REPO=$(git worktree list --porcelain | sed -n 's/^worktree //p' | head -n 1)
 ```
 
 ### Step 2: Switch to Main Repository

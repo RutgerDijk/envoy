@@ -77,11 +77,12 @@ If no changed files: stop with "Nothing to review. Make changes first."
 
 ### 3. Classify Complexity Tier
 
-```bash
-CHANGED=$(git diff --name-only main...HEAD)
-FILE_COUNT=$(echo "$CHANGED" | grep -c '.' || echo 0)
-LINE_COUNT=$(git diff main...HEAD --numstat | awk '{sum += $1} END {print sum+0}')
-```
+Read `FILE_COUNT`, `LINE_COUNT` and `TIER` from the `### Complexity` section
+of the briefing. Preflight computes them over the handoff diff range
+(`baseSha..headSha`): `FILE_COUNT` counts every changed file (deleted files
+included), `LINE_COUNT` sums added lines only (binary files add 0), and `TIER`
+applies the table below. Do not recompute them in the shell. If the section
+says complexity could not be computed, treat the tier as **Large**.
 
 | Tier | Criteria | Layers |
 |------|----------|--------|
@@ -99,6 +100,7 @@ The inline `## Briefing` at the top of this skill runs `preflight.js`, which:
 - Validates the pickup handoff at `.envoy/pickup/handoff-to-review.json`
 - Writes `.envoy/active-skill.json`
 - Prints the issue number, branch, diff range, and stack profiles
+- Prints `### Complexity` — `FILE_COUNT`, `LINE_COUNT` and `TIER` for `baseSha..headSha` (step 3 reads the tier from here)
 - Prints `### Known patterns` (confirmed patterns + team corrections via `lib/learning-loader.js`) — fills `${KNOWN_PATTERNS}` in `layers/ai-review.md`
 - Prints `### File relevance` — the files changed in `baseSha..headSha` plus the files they import, scored by `lib/relevance-scorer.js` (`scoreTaskRelevance` + `formatForPrompt`; heat decays per import hop, maxDepth 3, walk capped at 200 files) — fills `${relevanceBriefing}` in `layers/ai-review.md`. Forward walk only: files that import the changed files are not discovered. If git or the diff range is unavailable it says relevance could not be computed; the STATUS tier is unaffected
 

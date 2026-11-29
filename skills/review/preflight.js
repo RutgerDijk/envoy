@@ -137,6 +137,56 @@ function printRelevanceBriefing(handoff) {
   say('Fill ${relevanceBriefing} in layers/ai-review.md with this section verbatim.');
 }
 
+// ### Complexity — FILE_COUNT, LINE_COUNT and TIER for baseSha..headSha, so
+// SKILL.md step 3 needs no shell arithmetic. FILE_COUNT counts every changed
+// file (deleted ones included); LINE_COUNT sums added lines only (numstat
+// column 1; binary files report "-" and add 0). Tier rules match the step 3
+// table. Fail-soft: any error is reported inside the section and never
+// touches the STATUS banner.
+function classifyTier(files, lines) {
+  if (files < 5 && lines < 50) return 'Trivial';
+  if (files < 10 && lines < 200) return 'Small';
+  if (files < 20 && lines < 500) return 'Medium';
+  return 'Large';
+}
+
+function printComplexity(handoff) {
+  say('### Complexity');
+  say('');
+  try {
+    const { baseSha, headSha } = handoff;
+    if (!SHA_RE.test(String(baseSha)) || !SHA_RE.test(String(headSha))) {
+      throw new Error('baseSha/headSha are not hex commit SHAs');
+    }
+    let numstat;
+    try {
+      numstat = execFileSync('git', ['diff', '-z', '--numstat', `${baseSha}..${headSha}`], {
+        cwd: CWD, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024,
+      });
+    } catch {
+      throw new Error('git unavailable or diff range unknown');
+    }
+    // -z: each record is "added\tdeleted\tpath\0"; a rename adds two more
+    // NUL-terminated paths after an empty path field.
+    let files = 0;
+    let lines = 0;
+    const parts = numstat.split('\0');
+    for (let i = 0; i < parts.length; i++) {
+      const m = parts[i].match(/^(\d+|-)\t(\d+|-)\t(.*)$/);
+      if (!m) continue;
+      files++;
+      if (m[1] !== '-') lines += Number(m[1]);
+      if (m[3] === '') i += 2; // skip rename source + destination paths
+    }
+    say(`Diff range: ${baseSha}..${headSha}`);
+    say(`FILE_COUNT: ${files}`);
+    say(`LINE_COUNT: ${lines}`);
+    say(`TIER: ${classifyTier(files, lines)}`);
+  } catch (err) {
+    say(`Complexity could not be computed: ${err && err.message ? err.message : String(err)} — treat the tier as Large.`);
+  }
+}
+
 function isGitRepo() {
   try {
     execSync('git rev-parse --git-dir', { cwd: CWD, stdio: 'ignore' });
@@ -227,6 +277,8 @@ function main() {
     // learned patterns; a strict-promoted fatal stops here instead.
     if (tier !== 'fatal') {
       say('');
+      printComplexity(handoff);
+      say('');
       printKnownPatterns(detectedStacks);
       say('');
       say('Give the Layer 1 reviewer this section verbatim as its **Known patterns** block (see layers/ai-review.md).');
@@ -249,6 +301,8 @@ function main() {
     say('');
     say(`Frontend stack detected in diff (${detectedStacks.filter((s) => ['react', 'shadcn-radix', 'react-query', 'react-hook-form', 'tailwind'].includes(s)).join(', ')}) — Layer 2 (visual) is REQUIRED regardless of complexity tier.`);
   }
+  say('');
+  printComplexity(handoff);
   say('');
   printKnownPatterns(detectedStacks);
   say('');
