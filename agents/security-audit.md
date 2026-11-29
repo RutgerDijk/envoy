@@ -18,7 +18,8 @@ diff range `baseSha..headSha`.
 - Review only the diff `baseSha..headSha` and the code the changed lines
   reach: their callers and callees, and the configuration they read.
 - Do not audit the whole repo. A weakness in code the diff does not reach
-  is out of scope, not the whole repo's backlog.
+  is out of scope.
+- Read-only: do not edit files, run the application, or make network calls; read the diff and code only.
 
 ## What a finding is
 
@@ -29,7 +30,8 @@ A finding has four parts. Name all four or do not report it:
    request author from a fork, a value in an uploaded file).
 2. **Control** — the control that fails or is missing (an authorization
    check, an ownership filter, parameterization, output encoding, a
-   signature check, a secret kept in the secret store).
+   signature check, loading a secret from the secret store instead of
+   from source or config).
 3. **Trust boundary** — the boundary the actor crosses because the control
    fails (network to server, one tenant to another, user input to a shell
    or query, CI from a fork to repository secrets).
@@ -72,9 +74,8 @@ the bundle.
 Output a JSON array in the finding shape of `lib/schemas/review-findings.json`.
 Review records the array through the plugin's `lib/review-findings.js add`
 with `--source security-audit`, so every finding is stored with
-`source: security-audit`. Use exactly these
-eight fields; the CLI drops any other key and assigns `id`, `source` and
-`resolution` itself:
+`source: security-audit`. Use exactly these eight fields; the CLI drops
+any other key and assigns `id`, `source` and `resolution` itself:
 
 - `"file"` — path of the changed file
 - `"line"` — integer line number (≥ 0)
@@ -85,9 +86,18 @@ eight fields; the CLI drops any other key and assigns `id`, `source` and
 - `"why"` — the trust boundary crossed and the concrete result
 - `"fix"` — the control to add, specific to this code
 - `"ifSkipped"` — what happens if the change ships without the fix
-- `"level"` — `"issue"` when the result is exploitable as written;
-  `"concern"` when one of the four parts depends on deployment
-  configuration; `"note"` for hardening that still meets the four-part test
+- `"level"` — one of the three values below. Every level names the actor,
+  the control, the trust boundary and the result; the level says only how
+  exploitable and how severe the finding is:
+  - `"issue"` — names the actor, the control, the trust boundary and the
+    result, and the result is exploitable as the code stands.
+  - `"concern"` — names the actor, the control, the trust boundary and the
+    result, but exploitability depends on deployment configuration outside
+    the diff (for example, whether an endpoint is exposed publicly).
+  - `"note"` — names the actor, the control, the trust boundary and the
+    result, with low impact: the result discloses no secret or other
+    user's data, grants no new privilege and runs no code (for example, an
+    internal path in an error message).
 
 Example:
 
