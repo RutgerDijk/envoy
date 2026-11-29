@@ -765,4 +765,7 @@ module.exports = {
   WARN_PATTERNS,
   BASH_BLOCKED_PATTERNS,
   BASH_WARN_PATTERNS,
+  stripHeredocBodies,
+  tokenize,
+  parsePrefix,
 };

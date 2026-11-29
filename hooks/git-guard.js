@@ -1,0 +1,255 @@
+// ABOUTME: PreToolUse[Bash] guard that blocks destructive git commands (reset --hard, whole-tree checkout, push --force, ...).
+// ABOUTME: Blocks in observe mode too; ENVOY_OVERRIDE (env or inline prefix) allows one and logs an override record.
+'use strict';
+
+/**
+ * Blocked (exit 2, stderr names the command and its safe form):
+ *  - git reset --hard
+ *  - git checkout <...> with a whole-tree pathspec (`.`, `:/`, `*`)
+ *  - git restore with a whole-tree pathspec, unless --staged/-S is given
+ *    without --worktree/-W
+ *  - git clean with -f/--force and no pathspec (a whole-tree pathspec counts
+ *    as none); a dry run (-n/--dry-run) is allowed
+ *  - git push --force / -f (also inside a short-flag cluster such as -uf)
+ *  - git branch -D, or --delete/-d with --force/-f
+ *  - git stash drop / git stash clear
+ *  - git worktree remove --force / -f
+ *
+ * Git global options before the subcommand (-C dir, -c k=v, --git-dir,
+ * --work-tree, --namespace, --no-pager, ...) are skipped.
+ *
+ * Parsing is shared with config-protection.js (tokenize / parsePrefix): a
+ * chain (`&&`, `;`, `||`, `|`, newline, subshell) is split into segments and
+ * each is judged on its own. Quoted text is one word, so `echo "git reset
+ * --hard"` is not a git command. Known limits (false negatives): command
+ * substitution `$(...)`, `sh -c "..."`, aliases, and `+refspec` force pushes.
+ *
+ * Override: ENVOY_OVERRIDE in the hook environment, or as an inline
+ * assignment on the matching segment (`ENVOY_OVERRIDE=1 git reset --hard`),
+ * with a value other than empty, `0` or `false`. Each overridden match
+ * appends `{kind: 'override', gate: 'git-guard', ...}` to
+ * .envoy/observe-log.jsonl (payload cwd, else hook cwd).
+ *
+ * FAIL-OPEN: malformed events and internal errors allow (exit 0).
+ */
+
+const { tokenize, parsePrefix } = require('./config-protection');
+
+const WHOLE_TREE = new Set(['.', ':/', '*']);
+
+// Git global options that consume the next word when not written as --opt=val.
+const GIT_GLOBAL_ARG_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
+
+const SAFE = {
+  reset: 'save the work first: `git stash push -u -m "<tag>"` (restore with `git stash apply <sha>`) or a WIP commit, then reset',
+  checkout: 'name the paths to discard: `git checkout -- <path>...` (check `git status` first)',
+  restore: 'name the paths to discard: `git restore <path>...`, or unstage only with `git restore --staged <path>`',
+  clean: 'run `git clean -n` first to see what would go, then `git clean -f <pathspec>`',
+  push: 'use `git push --force-with-lease` so a remote update you have not seen is not overwritten',
+  branch: 'use `git branch -d <branch>` (deletes only once merged)',
+  stash: 'run `git stash list`, confirm the entry, then drop it by SHA after confirming it is the one to remove',
+  worktree: 'list uncommitted work first (`git -C <path> status --porcelain`), ask, then `git worktree remove <path>`',
+};
+
+function overrideValueOn(v) {
+  const ov = String(v == null ? '' : v).trim().toLowerCase();
+  return ov !== '' && ov !== '0' && ov !== 'false';
+}
+
+function isShortCluster(a) {
+  return /^-[A-Za-z]+$/.test(a);
+}
+
+function hasShort(args, letter) {
+  return args.some((a) => isShortCluster(a) && a.includes(letter));
+}
+
+function hasLong(args, ...names) {
+  return args.some((a) => names.includes(a));
+}
+
+/** Words after `git` with global options skipped: { sub, args } or null. */
+function gitSubcommand(cmdWords) {
+  if (!cmdWords.length) return null;
+  const first = cmdWords[0];
+  if (first !== 'git' && !/\/git$/.test(first)) return null;
+  let k = 1;
+  while (k < cmdWords.length && cmdWords[k].startsWith('-')) {
+    const o = cmdWords[k];
+    k += GIT_GLOBAL_ARG_OPTS.has(o) ? 2 : 1;
+  }
+  if (k >= cmdWords.length) return null;
+  return { sub: cmdWords[k], args: cmdWords.slice(k + 1) };
+}
+
+/** Positional (non-option) words; words after `--` are always positional. */
+function positionals(args, argOpts = new Set()) {
+  const out = [];
+  let afterDashDash = false;
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (afterDashDash) { out.push(a); continue; }
+    if (a === '--') { afterDashDash = true; continue; }
+    if (a.startsWith('-') && a !== '-') {
+      if (argOpts.has(a)) k++;
+      continue;
+    }
+    out.push(a);
+  }
+  return out;
+}
+
+function hasWholeTree(args) {
+  return args.some((a) => WHOLE_TREE.has(a));
+}
+
+/** Rule name for a destructive git invocation, or null. */
+function classify(sub, args) {
+  switch (sub) {
+    case 'reset':
+      return hasLong(args, '--hard') ? 'reset' : null;
+    case 'checkout':
+      return hasWholeTree(args) ? 'checkout' : null;
+    case 'restore': {
+      if (!hasWholeTree(args)) return null;
+      const staged = hasLong(args, '--staged') || hasShort(args, 'S');
+      const worktree = hasLong(args, '--worktree') || hasShort(args, 'W');
+      return staged && !worktree ? null : 'restore';
+    }
+    case 'clean': {
+      const force = hasLong(args, '--force') || hasShort(args, 'f');
+      if (!force) return null;
+      if (hasLong(args, '--dry-run') || hasShort(args, 'n')) return null;
+      const paths = positionals(args, new Set(['-e', '--exclude']));
+      return paths.every((p) => WHOLE_TREE.has(p)) ? 'clean' : null;
+    }
+    case 'push':
+      return hasLong(args, '--force') || hasShort(args, 'f') ? 'push' : null;
+    case 'branch': {
+      if (hasShort(args, 'D')) return 'branch';
+      const del = hasLong(args, '--delete') || hasShort(args, 'd');
+      const force = hasLong(args, '--force') || hasShort(args, 'f');
+      return del && force ? 'branch' : null;
+    }
+    case 'stash': {
+      const action = positionals(args)[0];
+      return action === 'drop' || action === 'clear' ? 'stash' : null;
+    }
+    case 'worktree': {
+      if (positionals(args)[0] !== 'remove') return null;
+      return hasLong(args, '--force') || hasShort(args, 'f') ? 'worktree' : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Every destructive git segment in `command`.
+ * @param {string} command
+ * @returns {Array<{segment: string, safe: string, rule: string, inlineOverride: boolean}>}
+ */
+function findAllDestructive(command) {
+  if (typeof command !== 'string' || !command) return [];
+  const matches = [];
+  for (const seg of tokenize(command)) {
+    const cmdWords = parsePrefix(seg.words, seg.quoted).words;
+    const g = gitSubcommand(cmdWords);
+    if (!g) continue;
+    const rule = classify(g.sub, g.args);
+    if (!rule) continue;
+    const prefix = seg.words.slice(0, seg.words.length - cmdWords.length);
+    let inline;
+    for (const w of prefix) {
+      if (w.startsWith('ENVOY_OVERRIDE=')) inline = w.slice('ENVOY_OVERRIDE='.length);
+    }
+    matches.push({
+      segment: cmdWords.join(' '),
+      safe: SAFE[rule],
+      rule,
+      inlineOverride: overrideValueOn(inline),
+    });
+  }
+  return matches;
+}
+
+/**
+ * First destructive git segment in `command`, or null. Never throws.
+ * @param {string} command
+ * @returns {{segment: string, safe: string, rule: string, inlineOverride: boolean} | null}
+ */
+function findDestructive(command) {
+  try {
+    return findAllDestructive(command)[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Hook entry. Returns 2 to block, 0 to allow. Never calls process.exit.
+ * @param {string|object} rawInput
+ * @returns {number}
+ */
+function run(rawInput) {
+  try {
+    const input = typeof rawInput === 'string' ? JSON.parse(rawInput) : rawInput;
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return 0;
+    if ((input.tool_name || input.toolName) !== 'Bash') return 0;
+    const toolInput = input.tool_input || input.toolInput || {};
+    const command = toolInput.command;
+    if (typeof command !== 'string' || !command) return 0;
+
+    const matches = findAllDestructive(command);
+    if (!matches.length) return 0;
+
+    const envOverride = overrideValueOn(process.env.ENVOY_OVERRIDE);
+    const blocked = matches.find((m) => !envOverride && !m.inlineOverride);
+    if (blocked) {
+      process.stderr.write(
+        `Envoy git-guard blocked: \`${blocked.segment}\` throws away work.\n` +
+        `Safe form: ${blocked.safe}.\n` +
+        'If the user explicitly approves the destructive form, prefix it with ENVOY_OVERRIDE=1 (logged to .envoy/observe-log.jsonl).\n'
+      );
+      return 2;
+    }
+
+    try {
+      const { appendObserveLog } = require('./observe-gate');
+      const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
+      for (const m of matches) {
+        appendObserveLog(cwd, {
+          ts: new Date().toISOString(),
+          kind: 'override',
+          gate: 'git-guard',
+          command: m.segment,
+          rule: m.rule,
+          source: envOverride ? 'env' : 'inline',
+        });
+      }
+    } catch {
+      // logging must never block
+    }
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
+if (require.main === module) {
+  let input = '';
+  try {
+    input = require('fs').readFileSync(0, 'utf8');
+  } catch {
+    input = '';
+  }
+  let code = 0;
+  try {
+    code = run(input);
+  } catch {
+    code = 0;
+  }
+  process.exit(code === 2 ? 2 : 0);
+}
+
+module.exports = { run, findDestructive, findAllDestructive };

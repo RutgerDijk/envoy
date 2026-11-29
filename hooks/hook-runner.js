@@ -26,6 +26,8 @@ const HOOK_PROFILES = {
   'edit-guard-combined':    ['minimal', 'standard', 'strict'],
   'issue-create-guard':     ['minimal', 'standard', 'strict'],
   'bash-guard-combined':    ['minimal', 'standard', 'strict'],
+  // Not a hooks.json entry: runs inside bash-guard-combined.
+  'git-guard':              ['minimal', 'standard', 'strict'],
   'pre-compact':            ['minimal', 'standard', 'strict'],
   'post-edit-accumulator':  ['standard', 'strict'],
   'stop-batch-lint':        ['standard', 'strict'],
