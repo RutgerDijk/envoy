@@ -394,7 +394,10 @@ function printReady() {
 // template-checked and quoted) is executed. Exit: 0 ok, 1 fatal/degraded.
 // Never reads or writes session state.
 const AFFECTED_TAIL_LINES = 40;
-const DEFAULT_AFFECTED_TIMEOUT_MS = 10 * 60 * 1000;
+// 9 min: plus the 15 s spawnSync backstop it stays under the Bash tool's
+// 600 s maximum, so preflight is never SIGKILLed (which would skip the
+// runner's group cleanup).
+const DEFAULT_AFFECTED_TIMEOUT_MS = 9 * 60 * 1000;
 
 function affectedTimeoutMs() {
   const n = Number(process.env.ENVOY_AFFECTED_TIMEOUT_MS);
@@ -421,17 +424,18 @@ const [cmd, ms] = process.argv.slice(1);
 const child = spawn(cmd, { shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
 child.stdout.pipe(process.stdout);
 child.stderr.pipe(process.stderr);
-let timedOut = false, result = null, done = false;
+let timedOut = false, result = null, done = false, hardKill = null;
 const killGroup = (sig) => { try { process.kill(-child.pid, sig); } catch (_) {} };
 const finish = () => {
   if (done) return; done = true;
   process.stderr.write('\\n${RESULT_MARKER}' + JSON.stringify({ timedOut, ...result }) + '>>\\n', () => process.exit(0));
 };
-const timer = setTimeout(() => { timedOut = true; killGroup('SIGTERM'); setTimeout(() => killGroup('SIGKILL'), 1000).unref(); }, Number(ms));
-for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { killGroup('SIGKILL'); process.exit(143); });
+const timer = setTimeout(() => { timedOut = true; killGroup('SIGTERM'); hardKill = setTimeout(() => killGroup('SIGKILL'), 1000); hardKill.unref(); }, Number(ms));
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { killGroup('SIGKILL'); process.exit(143); });
 child.on('error', (err) => { result = { error: err.message }; clearTimeout(timer); finish(); });
 child.on('exit', (status, signal) => {
   clearTimeout(timer);
+  clearTimeout(hardKill);
   result = { status, signal };
   killGroup('SIGKILL');
   child.on('close', finish);

@@ -22,7 +22,10 @@ Step 13 runs this check itself, after item 7 (Commit) and before item 8
   sibling's failing test can block this task until it is fixed.
 
 Run one command from the worktree root. Do not build the shell command
-yourself:
+yourself. Call Bash with `timeout: 600000`: the default Bash timeout
+(120 s) would kill preflight before its own timeout, skip its cleanup and
+leave test workers running. For a suite that needs longer than 9 minutes,
+raise `ENVOY_AFFECTED_TIMEOUT_MS` and use `run_in_background: true`:
 
 ```bash
 node ${CLAUDE_SKILL_DIR}/preflight.js --verify-affected <task-base-sha>
@@ -41,7 +44,9 @@ The command runs in its own process group. On timeout, and when the
 command exits, Envoy kills the whole group, so test workers do not keep
 running as orphans (POSIX; on Windows only the shell is stopped). Output
 over 64 MB fails closed (`fatal`), never a pass on truncated output.
-Set `ENVOY_AFFECTED_TIMEOUT_MS` to change the 10-minute timeout.
+The default timeout is 9 minutes, so with Envoy's 15 s backstop it stays
+under the 600 s Bash maximum. Set `ENVOY_AFFECTED_TIMEOUT_MS` to change it
+(above 9 minutes, run in the background as above).
 
 A project with no `affected:` line always gets `skipped`, so its tasks
 complete as before. A `WARNING:` line means `lib/test-commands.js`
