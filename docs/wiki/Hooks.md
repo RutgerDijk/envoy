@@ -83,6 +83,16 @@ With hooks:
 2. `stop-batch-lint` reads the accumulated list, deduplicates, runs lint once
 3. One lint output instead of N → significant context savings
 
+## Stop Verify
+
+`stop-verify` runs the project's `affected:` test command (from the `## Test Command` section) on the files edited since the last passing check. It is observe-only by default; see the table above.
+
+- **Trust boundary:** an `affected:` line in a project's CLAUDE.md now runs automatically on Stop after edits. Treat it like any other script the repo runs.
+- **Edits through Bash are not tracked.** Only Edit/Write tool calls are recorded (`post-edit-accumulator`).
+- **Parallel with `stop-batch-lint`:** Stop hooks may run at the same time, so a formatter can rewrite files during the check.
+- **A known failure is not re-run:** the same files, sizes and mtimes with the same command skip the run and the log line until a file changes.
+- **`.envoy/` must be gitignored.** The pending list lives in `.envoy/stop-verify/`. `/envoy:doctor` checks the ignore entry.
+
 ## Hook Profiles
 
 All hooks route through `hook-runner.js` which checks `ENVOY_HOOK_PROFILE`:
