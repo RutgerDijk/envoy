@@ -9,7 +9,7 @@
  *  - git restore with a whole-tree pathspec, unless --staged/-S is given
  *    without --worktree/-W
  *  - git clean with -f/--force and no pathspec (a whole-tree pathspec counts
- *    as none); a dry run (-n/--dry-run) is allowed
+ *    as none)
  *  - git push --force / -f (also inside a short-flag cluster such as -uf)
  *  - git branch -D, or --delete/-d with --force/-f
  *  - git stash drop / git stash clear
@@ -41,13 +41,13 @@ const WHOLE_TREE = new Set(['.', ':/', '*']);
 const GIT_GLOBAL_ARG_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
 
 const SAFE = {
-  reset: 'save the work first: `git stash push -u -m "<tag>"` (restore with `git stash apply <sha>`) or a WIP commit, then reset',
+  reset: 'save the work instead: `git stash push -u -m "<tag>"` (restore with `git stash apply <sha>`) or a WIP commit',
   checkout: 'name the paths to discard: `git checkout -- <path>...` (check `git status` first)',
   restore: 'name the paths to discard: `git restore <path>...`, or unstage only with `git restore --staged <path>`',
   clean: 'run `git clean -n` first to see what would go, then `git clean -f <pathspec>`',
   push: 'use `git push --force-with-lease` so a remote update you have not seen is not overwritten',
   branch: 'use `git branch -d <branch>` (deletes only once merged)',
-  stash: 'run `git stash list`, confirm the entry, then drop it by SHA after confirming it is the one to remove',
+  stash: 'run `git stash list`, find the entry by its message and confirm it with the user; the confirmed drop (`git stash drop stash@{n}`) needs ENVOY_OVERRIDE=1',
   worktree: 'list uncommitted work first (`git -C <path> status --porcelain`), ask, then `git worktree remove <path>`',
 };
 
@@ -119,7 +119,6 @@ function classify(sub, args) {
     case 'clean': {
       const force = hasLong(args, '--force') || hasShort(args, 'f');
       if (!force) return null;
-      if (hasLong(args, '--dry-run') || hasShort(args, 'n')) return null;
       const paths = positionals(args, new Set(['-e', '--exclude']));
       return paths.every((p) => WHOLE_TREE.has(p)) ? 'clean' : null;
     }
@@ -132,7 +131,7 @@ function classify(sub, args) {
       return del && force ? 'branch' : null;
     }
     case 'stash': {
-      const action = positionals(args)[0];
+      const action = positionals(args, new Set(['-m', '--message']))[0];
       return action === 'drop' || action === 'clear' ? 'stash' : null;
     }
     case 'worktree': {
