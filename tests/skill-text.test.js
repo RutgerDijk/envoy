@@ -1056,6 +1056,7 @@ test('review ai-review.md scopes the 0.5 re-run to every Layer 1 fix commit thro
   assert.ok(rerun.includes('git diff --name-only "$(cat .envoy/review/l1-base)"..HEAD'), 'the 0.5 re-run diffs from the persisted .envoy/review/l1-base');
   assert.ok(!/HEAD~1/.test(s), 'no HEAD~1 scope left in ai-review.md');
   assert.ok(!/L1_BASE=/.test(s), 'no shell variable that would not survive between Bash calls');
+  assert.ok(/rm -f \.envoy\/review\/l1-base/.test(L1_STEP1()), 'Step 1 clears a stale l1-base from an earlier pass');
 });
 
 test('review SKILL.md frontmatter does not fork (Layer 1 asks the user)', () => {
