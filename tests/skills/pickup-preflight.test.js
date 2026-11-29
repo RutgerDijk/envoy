@@ -162,6 +162,23 @@ test('out-of-order payload -> tasks printed and seeded in dependency order', () 
   assert.deepStrictEqual(session.tasks.map(t => t.id), ['task-1', 'task-2']);
 });
 
+test('out-of-order file matching the issue block -> no false drift warning after reordering', () => {
+  const dir = makeTmpDir();
+  const list = [
+    { id: 'task-2', title: 'Second', files: ['b.js'], acceptance: ['ok'], dependsOn: ['task-1'] },
+    { id: 'task-1', title: 'First', files: ['a.js'], acceptance: ['ok'] },
+  ];
+  writePayload(dir, 44, list);
+  const { renderEmbeddedBlock } = require(path.join(REPO_ROOT, 'lib', 'tasks-embed'));
+  const bodyFile = path.join(dir, 'issue-body.md');
+  fs.writeFileSync(bodyFile, 'Issue\n\n' + renderEmbeddedBlock({ $schemaVersion: '1', issueNumber: 44, tasks: list }));
+  const { status, out } = runPreflight(dir, { ENVOY_ISSUE_NUMBER: '44', ENVOY_ISSUE_BODY_FILE: bodyFile });
+  assert.strictEqual(status, 'ok', out);
+  assert.ok(!out.includes('WARNING:'), out);
+  const tasksBlock = out.slice(out.indexOf('Tasks:'));
+  assert.ok(tasksBlock.indexOf('task-1: First') < tasksBlock.indexOf('task-2: Second'), out);
+});
+
 test('--init-scratchpad with a cyclic payload -> not created, names the ids', () => {
   const dir = makeTmpDir();
   writePayload(dir, 43, [
