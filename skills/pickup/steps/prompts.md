@@ -104,7 +104,7 @@ substitute for pasting the prompt into the dispatch.
 
 | File | Section | Carries |
 |------|---------|---------|
-| `objective.md` | `objective` | `Implement Task N: <task title>` + `**Full task specification:**` from `buildTaskSlice(task)` (intent, behavior, files, acceptance, contracts, outOfScope for THIS task only) |
+| `objective.md` | `objective` | `Implement Task N: <task title>` + `**Full task specification:**` from `buildTaskSlice(task, payload)` (intent, behavior, files, acceptance, contracts, outOfScope and reviewFocus for THIS task only, plus the payload's issue-wide `constraints`) |
 | `constraints.md` | `constraints` | follows the Iron Laws (`${EXECUTION_ANNOUNCE}` `${SCOPE_LAW}` `${TDD_LAW}` `${BLOCKER_PROTOCOL}` `${TASK_GRANULARITY}`, verbatim via `constraintsFiles`): the **Requirements** list (1. Follow TDD Iron Law above — NON-NEGOTIABLE; 2. Use envoy:systematic-debugging if you encounter issues; 3. Two commits minimum: test commit BEFORE implementation commit; 4. Self-review your changes before returning) + `**Test command:** ${RESOLVED_TEST_COMMAND}` |
 | `acceptance.md` | `acceptance` | task acceptance as bullets + the **Return** list (summary of what you implemented; git log showing test commit preceded implementation commit; questions or concerns — do not reduce scope, surface blockers via Blocker Protocol; list of files changed) |
 | `learnings.md` | `learnings` | `${KNOWN_PATTERNS}` — preflight's `### Known patterns` body, verbatim: avoid the patterns, follow the corrections |
@@ -216,7 +216,7 @@ Agent({
 Review this implementation for spec compliance.
 
 **What was implemented:** <summary from implementer>
-**Original spec:** <task slice via buildTaskSlice(task) — this task only>
+**Original spec:** <task slice via buildTaskSlice(task, payload) — this task only, with the issue-wide Constraints and this task's Review focus>
 **Sibling tasks (context only):** <${SIBLING_INDEX} — one line per other task>
 **Changes:** git diff <base_sha>..<head_sha>
 
@@ -288,6 +288,8 @@ ${TDD_LAW}
 Review this implementation for code quality.
 
 **What was implemented:** <summary>
+**Constraints:** <payload.constraints as bullets — issue-wide rules; a breach is an issue, or "none">
+**Review focus:** <task.reviewFocus as bullets — look here first, or "none">
 **Sibling tasks (context only):** <${SIBLING_INDEX} — one line per other task>
 **Changes:** git diff <base_sha>..<head_sha>
 **Stack profiles:** Load relevant from ../../stacks/

@@ -26,6 +26,7 @@ const { appendEvent } = require(path.join(REPO_ROOT, 'lib', 'ledger'));
 const { resolveTestCommands } = require(path.join(REPO_ROOT, 'lib', 'test-commands'));
 const { load: loadSession, save: saveSession, reconcileTasks, describeReconcile } = require(path.join(REPO_ROOT, 'lib', 'session-state'));
 const { detectStacksCached } = require(path.join(REPO_ROOT, 'lib', 'stack-loader'));
+const { orderByDependencies } = require(path.join(REPO_ROOT, 'lib', 'task-payload'));
 
 // Best-effort fetch of an issue body via gh. Returns the body string, or null
 // when gh is unavailable or the call fails — callers must tolerate null.
@@ -254,6 +255,7 @@ function loadTasksOrThrow() {
   }
   const result = validate('tasks', tasks);
   if (!result.valid) throw new Error(`tasks schema validation failed: ${result.errors.join('; ')}`);
+  tasks.tasks = orderByDependencies(tasks.tasks || []);
   return tasks;
 }
 
@@ -448,6 +450,21 @@ function main() {
 
   const tasks = JSON.parse(fs.readFileSync(tasksFile, 'utf8'));
 
+  // Run tasks in dependsOn order. A cycle or an unknown id cannot be
+  // executed in any order, so it is fatal and names the ids. The file's
+  // own order is kept for the drift check against the issue block.
+  const fileTasks = tasks.tasks || [];
+  try {
+    tasks.tasks = orderByDependencies(tasks.tasks || []);
+  } catch (err) {
+    banner('fatal');
+    say(`tasks file has an invalid dependency order: ${tasksFile}`);
+    say(`  - ${err.message}`);
+    say('');
+    say('Fix dependsOn in the task list (regenerate via /envoy:brainstorm or edit the file).');
+    return;
+  }
+
   // Non-fatal drift check: if the local file and the issue's embedded block
   // disagree on the task set, the issue was likely edited after the file
   // was materialized.
@@ -456,7 +473,7 @@ function main() {
     const issuePayload = payloadFromIssue(issueNumber);
     if (issuePayload) {
       const key = (p) => JSON.stringify((p.tasks || []).map((t) => [t.id, t.title]));
-      if (key(issuePayload) !== key(tasks)) {
+      if (key(issuePayload) !== key({ tasks: fileTasks })) {
         driftWarning = 'local .envoy-tasks file differs from the issue\'s embedded task block (issue edited after it was materialized?)';
       }
     }

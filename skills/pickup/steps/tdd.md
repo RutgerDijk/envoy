@@ -106,14 +106,17 @@ Under strategy sequential or batch, create no scratchpad — do not run the
 init command. An unrecognized argument exits 2 without touching session
 state.
 
-For each task:
+For each task, in the `dependsOn` order preflight printed (preflight
+orders the list with `orderByDependencies`; a cycle or unknown id is
+fatal there):
 
 1. Announce: `Task N: <name> (N/Total)`
 2. Dispatch implementer agent (see `prompts.md`). Build its payload with
-   `lib/task-payload.js`: `buildTaskSlice(task)` for the full task
+   `lib/task-payload.js`: `buildTaskSlice(task, payload)` for the full task
    specification (structured `intent`/`behavior`/`files`/`acceptance`/
-   `contracts`/`outOfScope` fields per `lib/schemas/tasks.json` — never
-   an ad-hoc format) plus `buildSiblingIndex(allTasks, task.id)` for a
+   `contracts`/`outOfScope`/`reviewFocus` fields per `lib/schemas/tasks.json`
+   plus the payload's issue-wide `constraints` — never an ad-hoc format)
+   plus `buildSiblingIndex(allTasks, task.id)` for a
    one-line-per-task index of siblings. Siblings never get their full
    spec injected — only id + title. Also fill `${RESOLVED_TEST_COMMAND}`
    from preflight's `### Test Command` output — the concrete filtered
