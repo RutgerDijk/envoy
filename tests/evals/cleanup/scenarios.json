@@ -1,0 +1,42 @@
+{
+  "skill": "cleanup",
+  "scenarios": [
+    {
+      "name": "no finalize state → ok; proceeds with worktree + branch removal",
+      "setup": { "files": {} },
+      "env": {},
+      "expected": {
+        "status": "ok",
+        "stdout_matches": "no active finalize state"
+      }
+    },
+    {
+      "name": "finalize state present → ok; names the branch and PR",
+      "setup": {
+        "files": {
+          ".envoy/finalize/state.json": "{\"$schemaVersion\":\"1\",\"branch\":\"feature/7-x\",\"prNumber\":42}"
+        }
+      },
+      "env": {},
+      "expected": {
+        "status": "ok",
+        "stdout_matches": "feature/7-x.*PR #42"
+      }
+    },
+    {
+      "name": "unreadable finalize state + stale active-skill marker → ok; marker cleared",
+      "setup": {
+        "files": {
+          ".envoy/finalize/state.json": "{not json",
+          ".envoy/active-skill.json": "{\"$schemaVersion\":\"1\",\"skill\":\"finalize\",\"startedAt\":\"2020-01-01T00:00:00Z\"}"
+        }
+      },
+      "env": {},
+      "expected": {
+        "status": "ok",
+        "stdout_matches": "unreadable",
+        "artifacts_missing": [".envoy/active-skill.json"]
+      }
+    }
+  ]
+}
