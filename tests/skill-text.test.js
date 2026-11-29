@@ -75,6 +75,25 @@ function formatHits(hits) {
     .join('\n');
 }
 
+// Every .md under skills/ and agents/ (steps/ and layers/ included).
+function skillAndAgentMarkdown() {
+  return [
+    ...listMarkdown(path.join(REPO_ROOT, 'skills')),
+    ...listMarkdown(path.join(REPO_ROOT, 'agents')),
+  ];
+}
+
+// Top-level skills/*/SKILL.md files.
+function skillFiles() {
+  return fs.readdirSync(path.join(REPO_ROOT, 'skills'))
+    .map((d) => path.join(REPO_ROOT, 'skills', d, 'SKILL.md'))
+    .filter((f) => fs.existsSync(f));
+}
+
+function escapeRe(str) {
+  return str.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+}
+
 const tmpRoots = [];
 function fixture(content) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-text-'));
@@ -113,10 +132,7 @@ test('fixture holding `echo $ARGUMENTS` passes', () => {
 // --- repo scan --------------------------------------------------------------
 
 test('no skill or agent .md file carries a bare dollar-digit', () => {
-  const files = [
-    ...listMarkdown(path.join(REPO_ROOT, 'skills')),
-    ...listMarkdown(path.join(REPO_ROOT, 'agents')),
-  ];
+  const files = skillAndAgentMarkdown();
   assert.ok(files.length > 0, 'expected markdown files under skills/ and agents/');
   assert.ok(files.some((f) => /[\\/]steps[\\/]/.test(f)), 'scan must include steps/ files');
   assert.ok(files.some((f) => /[\\/]layers[\\/]/.test(f)), 'scan must include layers/ files');
@@ -146,11 +162,7 @@ test('fixture requiring through ${CLAUDE_SKILL_DIR} passes', () => {
 });
 
 test('no skill or agent .md file requires ./lib/ from the consumer cwd', () => {
-  const files = [
-    ...listMarkdown(path.join(REPO_ROOT, 'skills')),
-    ...listMarkdown(path.join(REPO_ROOT, 'agents')),
-  ];
-  const hits = files.flatMap((f) => scanFile(f, CWD_LIB_REQUIRE));
+  const hits = skillAndAgentMarkdown().flatMap((f) => scanFile(f, CWD_LIB_REQUIRE));
   assert.strictEqual(hits.length, 0, `cwd-relative lib require found:\n${formatHits(hits)}`);
 });
 
@@ -163,8 +175,7 @@ const SKILL_DIR_REQUIRES = [
 for (const [rel, mod, count] of SKILL_DIR_REQUIRES) {
   test(`${rel} requires ${mod} through \${CLAUDE_SKILL_DIR}/../../lib (${count}x)`, () => {
     const s = read(rel);
-    const needle = `require(${'X'}\${CLAUDE_SKILL_DIR}/../../lib/${mod}${'X'})`;
-    const re = new RegExp(needle.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/X/g, '[\'"]'), 'g');
+    const re = new RegExp(`require\\(['"]\\$\\{CLAUDE_SKILL_DIR\\}/\\.\\./\\.\\./lib/${escapeRe(mod)}['"]\\)`, 'g');
     const found = (s.match(re) || []).length;
     assert.strictEqual(found, count, `expected ${count} require(s) of ${mod} via CLAUDE_SKILL_DIR, got ${found}`);
   });
@@ -321,9 +332,7 @@ test('fixture list items, block scalars, empty values and body text pass', () =>
 
 test('no skill or agent frontmatter holds an unquoted value YAML would misparse', () => {
   const files = [
-    ...fs.readdirSync(path.join(REPO_ROOT, 'skills'))
-      .map((d) => path.join(REPO_ROOT, 'skills', d, 'SKILL.md'))
-      .filter((f) => fs.existsSync(f)),
+    ...skillFiles(),
     ...fs.readdirSync(path.join(REPO_ROOT, 'agents'))
       .filter((f) => f.endsWith('.md'))
       .map((f) => path.join(REPO_ROOT, 'agents', f)),
@@ -347,9 +356,7 @@ test('fixture SKILL.md of 20000 bytes passes', () => {
 });
 
 test('no skills/*/SKILL.md is larger than 20000 bytes', () => {
-  const hits = fs.readdirSync(path.join(REPO_ROOT, 'skills'))
-    .map((d) => path.join(REPO_ROOT, 'skills', d, 'SKILL.md'))
-    .filter((f) => fs.existsSync(f))
+  const hits = skillFiles()
     .map((f) => checkSkillSize(f))
     .filter(Boolean);
   assert.deepStrictEqual(hits.map((h) => `${path.relative(REPO_ROOT, h.file)}: ${h.size} bytes`), []);
