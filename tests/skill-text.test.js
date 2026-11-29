@@ -1033,6 +1033,30 @@ test('review SKILL.md handoff step computes reviewStatus from $FINDINGS_CLI stat
   assert.ok(!/lib\/review-findings\.js/.test(t), 'the handoff step reaches the CLI only via $FINDINGS_CLI');
 });
 
+test('review SKILL.md gate excludes Layer 1 so changes-required can reach reviewStatus', () => {
+  const t = reviewHandoffSection();
+  const gate = (t.match(/const allLayersPassed\s*=([\s\S]*?);/) || [])[1] || '';
+  assert.ok(gate, 'the handoff code defines allLayersPassed');
+  assert.ok(!/aiReviewStatus/.test(gate), 'allLayersPassed must not include aiReviewStatus (Layer 1 decides through findingsStatus)');
+  assert.ok(/testsLayerEntry\.status/.test(gate), 'the tests layer still gates');
+});
+
+test('review SKILL.md computes findingsStatus even when Layer 1 is skipped, never by hand', () => {
+  const t = reviewHandoffSection();
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/\$FINDINGS_CLI init \. --issue <issue> --branch <branch>/.test(t), 'a skipped Layer 1 starts an empty pass with init before status');
+  assert.ok(/(skipped|did not run)[^.]*init|init[^.]*(skipped|did not run)/i.test(flat), 'the init step is tied to a skipped Layer 1');
+  assert.ok(!/findingsStatus\s*=\s*['"]/.test(t), 'findingsStatus is never assigned a literal');
+});
+
+test('review ai-review.md scopes the 0.5 re-run to every Layer 1 fix commit, not HEAD~1', () => {
+  const s = read(AI_REVIEW_REL);
+  assert.ok(/L1_BASE=\$\(git rev-parse HEAD\)/.test(L1_RESOLVE()), 'Apply Fixes records L1_BASE before the first fix');
+  const rerun = aiReviewSection(/^## If Layer 1 Produced Fixes: Re-run Layer 0\.5.*$/m, /^## /m);
+  assert.ok(/git diff --name-only "?<?L1_BASE>?"?\.\.HEAD|git diff --name-only <L1_BASE>\.\.HEAD/.test(rerun), 'the 0.5 re-run diffs from L1_BASE');
+  assert.ok(!/HEAD~1/.test(s), 'no HEAD~1 scope left in ai-review.md');
+});
+
 test('review SKILL.md Layer 1 report row and handoff findings count come from the status counts', () => {
   const s = read('skills/review/SKILL.md');
   const row = s.split('\n').find((l) => /^\| 1: AI Review \|.*✓/.test(l)) || '';
