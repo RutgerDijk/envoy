@@ -274,6 +274,8 @@ $STACK_INFO
 $SESSION_STATE
 $WORKFLOW_RECORD
 $RESUME_NUDGE"
+# Strip trailing whitespace/newlines (empty trailing sections); bash 3.2 safe
+OUTPUT_CONTENT="${OUTPUT_CONTENT%"${OUTPUT_CONTENT##*[![:space:]]}"}"
 
 # Escape for JSON
 ESCAPED_CONTENT=$(escape_json "$OUTPUT_CONTENT")
