@@ -1,0 +1,40 @@
+{
+  "$schemaVersion": "1",
+  "$id": "envoy/review-findings",
+  "description": "Review findings with refuter verdicts, tiers and waivers — lives at .envoy/review/findings.json. Written only through lib/review-findings.js, which also enforces what this validator cannot: pass is an integer >= 1, line is an integer >= 0, ids are unique.",
+  "type": "object",
+  "required": ["$schemaVersion", "issueNumber", "branch", "pass", "findings"],
+  "properties": {
+    "$schemaVersion": { "type": "string", "const": "1" },
+    "issueNumber": { "type": "number" },
+    "branch": { "type": "string" },
+    "pass": { "type": "number", "$comment": "integer, starts at 1; checked in lib/review-findings.js" },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "source", "file", "line", "claim", "what", "why", "fix", "ifSkipped", "level"],
+        "properties": {
+          "id": { "type": "string", "$comment": "<source>-<pass>-<n>, assigned by lib/review-findings.js add" },
+          "source": { "type": "string", "enum": ["code-reviewer", "security-audit"] },
+          "file": { "type": "string" },
+          "line": { "type": "number" },
+          "claim": { "type": "string" },
+          "what": { "type": "string" },
+          "why": { "type": "string" },
+          "fix": { "type": "string" },
+          "ifSkipped": { "type": "string" },
+          "level": { "type": "string", "enum": ["issue", "concern", "note"] },
+          "verdict": { "type": "string", "enum": ["confirmed", "rejected", "needs_validation"] },
+          "tier": { "type": "string", "enum": ["floor", "reflex", "finish"] },
+          "evidence": { "type": "string" },
+          "reason": { "type": "string" },
+          "question": { "type": "string" },
+          "resolution": { "type": "string", "enum": ["open", "fixed", "waived", "reported"] },
+          "waiverReason": { "type": "string" },
+          "commitSha": { "type": "string" }
+        }
+      }
+    }
+  }
+}
