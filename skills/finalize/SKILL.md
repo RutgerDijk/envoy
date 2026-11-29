@@ -83,7 +83,7 @@ fi
 # 4. PR-split advisory: warn (ask-only) when the diff touches >150 files
 FILE_COUNT=$(git diff --name-only origin/main...HEAD | wc -l | tr -d ' ')
 FILE_COUNT="$FILE_COUNT" node -e '
-  const { proposeSplit } = require("./lib/pr-size-check.js");
+  const { proposeSplit } = require("${CLAUDE_SKILL_DIR}/../../lib/pr-size-check.js");
   const advisory = proposeSplit(Number(process.env.FILE_COUNT));
   if (advisory) {
     console.log(advisory.message);
@@ -100,7 +100,7 @@ FILE_COUNT="$FILE_COUNT" node -e '
 # intersection (lib/main-drift.js computeDrift) — drift with NO overlapping
 # files is informational only; only overlapping-file drift stops and asks.
 node -e '
-  const { computeDrift } = require("./lib/main-drift.js");
+  const { computeDrift } = require("${CLAUDE_SKILL_DIR}/../../lib/main-drift.js");
   const result = computeDrift(process.cwd());
   console.log(result.message);
   if (result.hasDrift) console.log("__ENVOY_MAIN_DRIFT__");
@@ -148,7 +148,7 @@ as one PR anyway"), `IS_FINAL_PR` stays `true`.
 
 ```bash
 ISSUE_NUMBER="<issue-number>" IS_FINAL_PR="${IS_FINAL_PR:-true}" node -e '
-  const { prLinkedIssueLine } = require("./lib/pr-size-check.js");
+  const { prLinkedIssueLine } = require("${CLAUDE_SKILL_DIR}/../../lib/pr-size-check.js");
   console.log(prLinkedIssueLine(Number(process.env.ISSUE_NUMBER), process.env.IS_FINAL_PR === "true"));
 ' > /tmp/envoy-linked-issue-line.txt
 LINKED_ISSUE_LINE=$(cat /tmp/envoy-linked-issue-line.txt)

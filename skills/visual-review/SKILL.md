@@ -27,7 +27,7 @@ and manage the dev server via `lib/dev-server.js`:
 **1a. Check if the target URL is already responding.**
 
 ```bash
-node -e "console.log(require('./lib/dev-server').isAlreadyRunning(process.argv[1]))" "$TARGET_URL"
+node -e "console.log(require('${CLAUDE_SKILL_DIR}/../../lib/dev-server').isAlreadyRunning(process.argv[1]))" "$TARGET_URL"
 ```
 
 If `true`, do nothing further in this step — use what's already running.
@@ -38,7 +38,7 @@ didn't start it).
 
 ```bash
 node -e "
-const { detectStartCommand, startServer, waitForReady, writePidFile } = require('./lib/dev-server');
+const { detectStartCommand, startServer, waitForReady, writePidFile } = require('${CLAUDE_SKILL_DIR}/../../lib/dev-server');
 (async () => {
   const detected = detectStartCommand(process.cwd());
   if (!detected) {
@@ -292,7 +292,7 @@ is never touched):
 
 ```bash
 node -e "
-const { readPidFile, stopServer, clearPidFile } = require('./lib/dev-server');
+const { readPidFile, stopServer, clearPidFile } = require('${CLAUDE_SKILL_DIR}/../../lib/dev-server');
 const pid = readPidFile(process.cwd());
 if (pid) {
   stopServer(pid);

@@ -23,7 +23,7 @@ Invoke `envoy:visual-review` for Chrome DevTools verification.
 
    ```bash
    node -e "
-   const { detectStartCommand, isAlreadyRunning } = require('./lib/dev-server');
+   const { detectStartCommand, isAlreadyRunning } = require('${CLAUDE_SKILL_DIR}/../../lib/dev-server');
    const detected = detectStartCommand(process.cwd());
    const url = (detected && detected.url) || process.env.ENVOY_VISUAL_URL;
    if (!url) {
