@@ -176,6 +176,19 @@ test('command exceeding the timeout -> fatal (not ok)', () => {
   assert.ok(/timed out/i.test(r.out), r.out);
 });
 
+// Read worker.pid right after run(), before any assertion, so the finally
+// block can always kill the worker. null when the file is missing.
+function readPid(dir, name = 'worker.pid') {
+  try { return Number(fs.readFileSync(path.join(dir, name), 'utf8')) || null; } catch (_) { return null; }
+}
+
+// Test-side cleanup: kill the worker and (if recorded) its spawner.
+function reap(dir, pid) {
+  for (const p of [pid, readPid(dir, 'spawner.pid')]) {
+    if (p && alive(p)) { try { process.kill(p, 'SIGKILL'); } catch (_) {} }
+  }
+}
+
 function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
 }
@@ -187,6 +200,7 @@ test('timeout kills the whole process group: a background worker does not surviv
     "const { spawn } = require('child_process');",
     "const w = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
     "require('fs').writeFileSync('worker.pid', String(w.pid));",
+    "require('fs').writeFileSync('spawner.pid', String(process.pid));",
     'setInterval(() => {}, 1000);',
     '',
   ].join('\n'));
@@ -195,14 +209,14 @@ test('timeout kills the whole process group: a background worker does not surviv
   let pid = null;
   try {
     const r = run(dir, ['--verify-affected', base], { ENVOY_AFFECTED_TIMEOUT_MS: '1500' });
+    pid = readPid(dir);
     assert.strictEqual(r.first, '## STATUS: fatal', r.out);
     assert.ok(/timed out/i.test(r.out), r.out);
-    pid = Number(fs.readFileSync(path.join(dir, 'worker.pid'), 'utf8'));
     const deadline = Date.now() + 2000;
     while (alive(pid) && Date.now() < deadline) { /* wait for the kill to land */ }
     assert.ok(!alive(pid), `worker ${pid} survived the timeout`);
   } finally {
-    if (pid && alive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch (_) {} }
+    reap(dir, pid);
   }
 });
 
@@ -222,15 +236,68 @@ test('passing command that leaves a background worker -> ok, worker cleaned up, 
   try {
     const started = Date.now();
     const r = run(dir, ['--verify-affected', base], { ENVOY_AFFECTED_TIMEOUT_MS: '8000' });
+    pid = readPid(dir);
     assert.strictEqual(r.first, '## STATUS: ok', r.out);
     assert.ok(Date.now() - started < 6000, 'must not wait for the leftover worker');
-    pid = Number(fs.readFileSync(path.join(dir, 'worker.pid'), 'utf8'));
     const deadline = Date.now() + 2000;
     while (alive(pid) && Date.now() < deadline) { /* wait */ }
     assert.ok(!alive(pid), `worker ${pid} survived`);
   } finally {
-    if (pid && alive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch (_) {} }
+    reap(dir, pid);
   }
+});
+
+test('SIGHUP to the preflight process group kills the command group (runner cleanup)', () => {
+  // The command runs in its own process group, so a hangup sent to the
+  // preflight's group reaches only preflight + runner; the runner must
+  // pass it on as a group kill.
+  const { dir, base } = makeRepo('# P\n\n## Test Command\n\naffected: node spawner.js\n');
+  write(dir, 'spawner.js', [
+    "const { spawn } = require('child_process');",
+    "const w = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+    "require('fs').writeFileSync('worker.pid', String(w.pid));",
+    "require('fs').writeFileSync('spawner.pid', String(process.pid));",
+    'setInterval(() => {}, 1000);',
+    '',
+  ].join('\n'));
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-q', '-m', 'task']);
+  const driver = `
+    const { spawn } = require('child_process');
+    const fs = require('fs');
+    const [preflight, base] = process.argv.slice(1);
+    const p = spawn(process.execPath, [preflight, '--verify-affected', base], { detached: true, stdio: 'ignore' });
+    const t0 = Date.now();
+    const iv = setInterval(() => {
+      if (fs.existsSync('worker.pid') || Date.now() - t0 > 8000) {
+        clearInterval(iv);
+        setTimeout(() => { try { process.kill(-p.pid, 'SIGHUP'); } catch (_) {} }, 200);
+        setTimeout(() => process.exit(0), 1500);
+      }
+    }, 50);
+  `;
+  spawnSync(process.execPath, ['-e', driver, '--', PREFLIGHT, base], {
+    cwd: dir, encoding: 'utf8', timeout: 15000,
+    env: { ...process.env, ENVOY_REPO_ROOT: REPO_ROOT, ENVOY_AFFECTED_TIMEOUT_MS: '20000' },
+  });
+  const pid = readPid(dir);
+  try {
+    assert.ok(pid, 'worker never started');
+    const deadline = Date.now() + 2000;
+    while (alive(pid) && Date.now() < deadline) { /* wait */ }
+    assert.ok(!alive(pid), `worker ${pid} survived SIGHUP`);
+  } finally {
+    reap(dir, pid);
+  }
+});
+
+test('default timeout plus the 15 s backstop stays under the Bash tool 600 s maximum', () => {
+  const src = fs.readFileSync(PREFLIGHT, 'utf8');
+  const m = src.match(/const DEFAULT_AFFECTED_TIMEOUT_MS = ([\d *]+);/);
+  assert.ok(m, 'DEFAULT_AFFECTED_TIMEOUT_MS not found');
+  const ms = m[1].split('*').reduce((acc, x) => acc * Number(x.trim()), 1);
+  assert.ok(/timeout: timeoutMs \+ 15000/.test(src), 'backstop changed: update this test');
+  assert.ok(ms + 15000 < 600000, `default ${ms} ms + 15 s backstop must be < 600000 ms`);
 });
 
 test('briefing prints the affected command even when only affected: is declared', () => {
