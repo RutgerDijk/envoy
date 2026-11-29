@@ -130,7 +130,13 @@ test('brainstorm calls write-tasks.js through ${CLAUDE_SKILL_DIR} (both calls)',
 
 test('fix-ci reads the PR number from $ARGUMENTS and keeps the fallback chain', () => {
   const s = read('skills/fix-ci/SKILL.md');
-  assert.ok(s.includes('"$ARGUMENTS"'), 'fix-ci must read the argument from "$ARGUMENTS"');
+  // $ARGUMENTS is substituted textually before the shell parses the snippet,
+  // so it must sit inside a single-quoted heredoc where nothing is expanded.
+  const heredoc = s.match(/PR_ARG=\$\(cat <<'([A-Z_]+)'\n\$ARGUMENTS\n\1\n\)/);
+  assert.ok(heredoc, 'fix-ci must read $ARGUMENTS through a single-quoted heredoc (<<\'TAG\')');
+  assert.ok(!/"\$ARGUMENTS"/.test(s), 'fix-ci must not put $ARGUMENTS inside a double-quoted string');
+  assert.ok(s.includes(`case "$PR_ARG" in ''|*[!0-9]*) PR_ARG="" ;; esac`), 'fix-ci must keep the digits-only guard');
+  assert.ok(s.includes('PR_ARG="${PR_ARG#\\#}"'), 'fix-ci must strip a leading #');
   assert.ok(s.includes('.envoy/finalize/state.json'), 'state.json fallback must remain');
   assert.ok(s.includes("gh pr view --json number -q '.number'"), 'current-branch PR fallback must remain');
 });

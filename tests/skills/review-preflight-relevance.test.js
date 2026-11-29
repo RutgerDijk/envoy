@@ -358,6 +358,29 @@ test('complexity: deletions count as files but not as lines; binary adds 0 lines
   assert.deepStrictEqual([c.files, c.lines, c.tier], [3, 3, 'Trivial'], c.text);
 });
 
+test('complexity: rename record in numstat -z counts once; paths are not parsed as records', () => {
+  const dir = makeTmpDir();
+  initRepo(dir);
+  ignoreEnvoy(dir);
+  git(dir, ['config', 'diff.renames', 'true']);
+  writeFile(dir, 'old.txt', lines(40));
+  const baseSha = commitAll(dir, 'base');
+  // Destination name looks like a numstat record ("7<TAB>7<TAB>x.txt"); if the
+  // rename source/destination paths were not skipped it would count as a
+  // second file with 7 added lines.
+  const dest = '7\t7\tx.txt';
+  fs.renameSync(path.join(dir, 'old.txt'), path.join(dir, dest));
+  fs.appendFileSync(path.join(dir, dest), 'extra1\nextra2\n');
+  writeFile(dir, 'new.txt', lines(3));
+  const headSha = commitAll(dir, 'rename + add');
+  const raw = git(dir, ['diff', '-z', '--numstat', `${baseSha}..${headSha}`]);
+  assert.ok(/^\d+\t\d+\t\0/m.test(raw) || raw.includes('\t\0old.txt\0'), `expected a rename record in numstat -z\n${JSON.stringify(raw)}`);
+  writeHandoff(dir, { baseSha, headSha });
+  const c = complexity(runPreflight(dir).out);
+  assert.ok(c, 'expected a ### Complexity section');
+  assert.deepStrictEqual([c.files, c.lines, c.tier], [2, 5, 'Trivial'], c.text);
+});
+
 test('complexity: no git -> could not be computed, STATUS unchanged', () => {
   const dir = makeTmpDir();
   writeHandoff(dir);
