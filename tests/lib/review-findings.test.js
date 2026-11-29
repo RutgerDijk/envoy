@@ -134,6 +134,15 @@ test('init without --branch is a usage error (exit 2)', () => {
   assert.strictEqual(r.status, 2, r.stderr);
 });
 
+test('init with a non-decimal or non-positive --issue is a usage error (exit 2)', () => {
+  for (const bad of ['0', '-1', '1e2', '0x10', '12abc', '1.0', '007']) {
+    const dir = mkTmp();
+    const r = run(['init', dir, '--issue', bad, '--branch', 'feature/x']);
+    assert.strictEqual(r.status, 2, `--issue ${bad}: ${r.stderr}`);
+    assert.ok(!fs.existsSync(findingsPath(dir)), `--issue ${bad} wrote a file`);
+  }
+});
+
 test('unknown command is a usage error (exit 2)', () => {
   const r = run(['bogus']);
   assert.strictEqual(r.status, 2);
@@ -219,6 +228,24 @@ test('add assigns <source>-<pass>-<n> ids and the source, continuing across call
     'code-reviewer', 'code-reviewer', 'security-audit', 'code-reviewer',
   ]);
   assert.ok(doc.findings.every(f => f.resolution === 'open'));
+});
+
+test('add drops reviewer-supplied verdict, tier, resolution and other non-reviewer fields', () => {
+  const dir = mkTmp();
+  mustRun(['init', dir, '--issue', '100', '--branch', 'feature/x']);
+  const injected = reviewerFinding({
+    verdict: 'rejected', tier: 'finish', resolution: 'waived', waiverReason: 'w', commitSha: 's',
+    evidence: 'e', reason: 'r', question: 'q', id: 'mine-1-1', extra: 'x',
+  });
+  const raw = JSON.stringify([injected]).replace('{', '{"__proto__":{"polluted":true},');
+  mustRun(['add', dir, writeJson(dir, 'a.json', raw), '--source', 'code-reviewer']);
+  const got = readDoc(dir).findings[0];
+  assert.deepStrictEqual(Object.keys(got).sort(), [
+    'claim', 'file', 'fix', 'id', 'ifSkipped', 'level', 'line', 'resolution', 'source', 'what', 'why',
+  ]);
+  assert.strictEqual(got.id, 'code-reviewer-1-1');
+  assert.strictEqual(got.resolution, 'open');
+  assert.strictEqual(statusOf(dir).status, 'changes-required');
 });
 
 test('add reads reviewer JSON from stdin with -', () => {
@@ -317,6 +344,16 @@ test('a confirmed finish finding gets resolution reported', () => {
   assert.strictEqual(readDoc(dir).findings[0].resolution, 'reported');
 });
 
+test('changing a tier away from finish resets resolution reported to open', () => {
+  const dir = mkTmp();
+  initWith(dir, { 'code-reviewer': [reviewerFinding({ level: 'concern' })] });
+  confirm(dir, 'code-reviewer-1-1', 'finish');
+  assert.strictEqual(readDoc(dir).findings[0].resolution, 'reported');
+  confirm(dir, 'code-reviewer-1-1', 'reflex');
+  assert.strictEqual(readDoc(dir).findings[0].resolution, 'open');
+  assert.strictEqual(statusOf(dir).counts.open, 1);
+});
+
 test('verdicts with an unknown id exits 1 and leaves the file byte-identical', () => {
   const dir = mkTmp();
   initWith(dir, { 'code-reviewer': [reviewerFinding()] });
@@ -347,22 +384,55 @@ test('verdicts requires a tier for confirmed and a reason for rejected', () => {
 
 section('waive / resolve');
 
-test('waive sets resolution waived with the reason', () => {
+function confirm(dir, id, tier) {
+  mustRun(['verdicts', dir, writeJson(dir, `v-${id}-${tier}.json`, [{ id, verdict: 'confirmed', tier, evidence: 'e' }])]);
+}
+
+test('waive sets resolution waived with the reason on a confirmed reflex finding', () => {
   const dir = mkTmp();
   initWith(dir, { 'code-reviewer': [reviewerFinding()] });
+  confirm(dir, 'code-reviewer-1-1', 'reflex');
   mustRun(['waive', dir, 'code-reviewer-1-1', 'accepted risk']);
   const f = readDoc(dir).findings[0];
   assert.strictEqual(f.resolution, 'waived');
   assert.strictEqual(f.waiverReason, 'accepted risk');
 });
 
-test('resolve sets resolution fixed with the commit', () => {
+test('resolve sets resolution fixed with the commit on a confirmed finding', () => {
   const dir = mkTmp();
   initWith(dir, { 'code-reviewer': [reviewerFinding()] });
+  confirm(dir, 'code-reviewer-1-1', 'floor');
   mustRun(['resolve', dir, 'code-reviewer-1-1', 'deadbeef']);
   const f = readDoc(dir).findings[0];
   assert.strictEqual(f.resolution, 'fixed');
   assert.strictEqual(f.commitSha, 'deadbeef');
+});
+
+test('waive on a confirmed floor finding exits 1 and leaves the file unchanged', () => {
+  const dir = mkTmp();
+  initWith(dir, { 'code-reviewer': [reviewerFinding()] });
+  confirm(dir, 'code-reviewer-1-1', 'floor');
+  const before = fs.readFileSync(findingsPath(dir), 'utf8');
+  const r = run(['waive', dir, 'code-reviewer-1-1', 'please']);
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /floor/);
+  assert.strictEqual(fs.readFileSync(findingsPath(dir), 'utf8'), before);
+});
+
+test('waive and resolve on an unverdicted or rejected finding exit 1 and leave the file unchanged', () => {
+  const dir = mkTmp();
+  initWith(dir, { 'code-reviewer': [reviewerFinding(), reviewerFinding()] });
+  mustRun(['verdicts', dir, writeJson(dir, 'v.json', [{ id: 'code-reviewer-1-2', verdict: 'rejected', reason: 'r' }])]);
+  const before = fs.readFileSync(findingsPath(dir), 'utf8');
+  for (const id of ['code-reviewer-1-1', 'code-reviewer-1-2']) {
+    const w = run(['waive', dir, id, 'r']);
+    assert.strictEqual(w.status, 1, `waive ${id}`);
+    assert.match(w.stderr, /confirmed/);
+    const s = run(['resolve', dir, id, 'sha']);
+    assert.strictEqual(s.status, 1, `resolve ${id}`);
+    assert.match(s.stderr, /confirmed/);
+  }
+  assert.strictEqual(fs.readFileSync(findingsPath(dir), 'utf8'), before);
 });
 
 test('waive and resolve on an unknown id exit 1', () => {
@@ -440,10 +510,10 @@ function f(overrides) {
   return { id: 'x', source: 'code-reviewer', ...reviewerFinding(), resolution: 'open', ...overrides };
 }
 
-test('confirmed floor open → changes-required; fixed or waived → approved', () => {
+test('confirmed floor is fix-only: open or (hand-edited) waived → changes-required; fixed → approved', () => {
   assert.strictEqual(computeStatus(doc([f({ verdict: 'confirmed', tier: 'floor' })])).status, 'changes-required');
   assert.strictEqual(computeStatus(doc([f({ verdict: 'confirmed', tier: 'floor', resolution: 'fixed' })])).status, 'approved');
-  assert.strictEqual(computeStatus(doc([f({ verdict: 'confirmed', tier: 'floor', resolution: 'waived' })])).status, 'approved');
+  assert.strictEqual(computeStatus(doc([f({ verdict: 'confirmed', tier: 'floor', resolution: 'waived' })])).status, 'changes-required');
 });
 
 test('confirmed reflex open → changes-required; fixed or waived → approved', () => {
@@ -476,6 +546,23 @@ test('unverdicted note, rejected and confirmed finish do not block', () => {
   assert.strictEqual(s.counts.rejected, 1);
   assert.strictEqual(s.counts.reported, 2);
   assert.strictEqual(s.counts.open, 0);
+});
+
+section('atomic write');
+
+test('saveDoc removes the temp file and rethrows when the rename fails', () => {
+  const mod = require(CLI);
+  const dir = mkTmp();
+  const d = { $schemaVersion: '1', issueNumber: 1, branch: 'b', pass: 1, findings: [] };
+  const orig = fs.renameSync;
+  fs.renameSync = () => { throw new Error('rename boom'); };
+  try {
+    assert.throws(() => mod.saveDoc(dir, d), /rename boom/);
+  } finally {
+    fs.renameSync = orig;
+  }
+  const left = fs.readdirSync(path.join(dir, '.envoy', 'review'));
+  assert.deepStrictEqual(left, [], `leftover files: ${left}`);
 });
 
 // ── rejected ──────────────────────────────────────────────────────
