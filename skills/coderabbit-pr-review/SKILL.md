@@ -96,6 +96,31 @@ Report parsing efficiency:
 Parsed 12 comments: 11 by regex (92%), 1 by Haiku fallback
 ```
 
+#### Check each comment against the Envoy review findings
+
+If `.envoy/review/findings.json` exists in the worktree, check every comment
+before Step 4. The Envoy review refuter already rejected some findings with
+evidence, and the user waived others. When CodeRabbit raises one of them again,
+the recorded reason is the answer:
+
+```bash
+if [ -f .envoy/review/findings.json ]; then
+  node "${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}/lib/review-findings.js" match . "<path>" <line>
+fi
+```
+
+Use the comment's `path` and `line` from Step 1. The command prints the
+rejected or waived finding on the same file within 5 lines as JSON, or nothing.
+It prints nothing (exit 0) when the file is missing or the comment has no line.
+
+- **Hit (JSON printed):** reply with the Step 5 reply command, body
+  `Checked during the Envoy review: <reason>` — use the finding's `reason`
+  (rejected) or `waiverReason` (waived). Then resolve the thread with the Step 6
+  command. Skip Step 4 for this comment and dispatch no investigation. The
+  comment counts as addressed (replied + resolved).
+- **No findings file or no match (nothing printed):** Steps 4–6 run unchanged
+  for this comment.
+
 ### Step 4: Apply Fixes
 
 For each finding, in order of severity:
