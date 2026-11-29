@@ -190,6 +190,155 @@ test('visual-review 1a one-liner loads lib/dev-server.js from a consumer cwd', (
   assert.strictEqual(res.stdout.trim(), 'false', `unexpected output: ${res.stdout} ${res.stderr}`);
 });
 
+// --- frontmatter quoting, size and layout (#100 task-4) ---------------------
+
+// Stubs — replaced by the real scanners in the implementation commit.
+function scanFrontmatterQuoting(_file) { return []; }
+function checkSkillSize(_file) { return null; }
+function checkSkillLayout(_skillDir) { return []; }
+
+// Creates <tmp>/<name>/ holding the given { relPath: content } files.
+function skillFixture(name, files) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-text-layout-'));
+  tmpRoots.push(root);
+  const dir = path.join(root, name);
+  for (const [rel, content] of Object.entries(files)) {
+    const full = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content);
+  }
+  return dir;
+}
+
+function fm(lines, body = '# Body\n') {
+  return `---\n${lines.join('\n')}\n---\n\n${body}`;
+}
+
+test('fixture `description: Use when: foo` is flagged with file and key', () => {
+  const file = fixture(fm(['name: x', 'description: Use when: foo']));
+  const hits = scanFrontmatterQuoting(file);
+  assert.strictEqual(hits.length, 1, JSON.stringify(hits));
+  assert.strictEqual(hits[0].file, file);
+  assert.strictEqual(hits[0].key, 'description');
+  assert.strictEqual(hits[0].line, 3);
+});
+
+test('fixture `description: "Use when: foo"` passes (double or single quotes)', () => {
+  assert.deepStrictEqual(scanFrontmatterQuoting(fixture(fm(['name: x', 'description: "Use when: foo"']))), []);
+  assert.deepStrictEqual(scanFrontmatterQuoting(fixture(fm(['name: x', "description: 'Use when: foo'"]))), []);
+});
+
+for (const lead of ['[', '{', '*', '&', '!', '|', '>', '%', '@', '`']) {
+  test(`fixture value starting with ${lead} is flagged`, () => {
+    const hits = scanFrontmatterQuoting(fixture(fm(['name: x', `description: ${lead}foo bar`])));
+    assert.strictEqual(hits.length, 1, JSON.stringify(hits));
+    assert.strictEqual(hits[0].key, 'description');
+  });
+}
+
+test('fixture list items, block scalars, empty values and body text pass', () => {
+  const file = fixture(fm([
+    'name: x',
+    'description: Plain value, with — punctuation (ok) and a URL-ish a:b',
+    'when_to_use:',
+    '  - When the user types: /x <arg>',
+    '  - "[quoted] item"',
+    'notes: |',
+    '  literal: block with: colons',
+    'folded: >-',
+    '  folded: text',
+  ], 'Body: with colon-space\ndescription: Use when: foo\n'));
+  assert.deepStrictEqual(scanFrontmatterQuoting(file), []);
+});
+
+test('no skill or agent frontmatter holds an unquoted value YAML would misparse', () => {
+  const files = [
+    ...fs.readdirSync(path.join(REPO_ROOT, 'skills'))
+      .map((d) => path.join(REPO_ROOT, 'skills', d, 'SKILL.md'))
+      .filter((f) => fs.existsSync(f)),
+    ...fs.readdirSync(path.join(REPO_ROOT, 'agents'))
+      .filter((f) => f.endsWith('.md'))
+      .map((f) => path.join(REPO_ROOT, 'agents', f)),
+  ];
+  assert.ok(files.length > 20, `expected skill and agent files, got ${files.length}`);
+  const hits = files.flatMap((f) => scanFrontmatterQuoting(f));
+  assert.strictEqual(hits.length, 0, hits
+    .map((h) => `${path.relative(REPO_ROOT, h.file)}:${h.line}: ${h.key}: ${h.value}`).join('\n'));
+});
+
+test('fixture SKILL.md of 20001 bytes is flagged with file and size', () => {
+  const file = fixture('x'.repeat(20001));
+  const hit = checkSkillSize(file);
+  assert.ok(hit, 'expected a size violation');
+  assert.strictEqual(hit.file, file);
+  assert.strictEqual(hit.size, 20001);
+});
+
+test('fixture SKILL.md of 20000 bytes passes', () => {
+  assert.strictEqual(checkSkillSize(fixture('x'.repeat(20000))), null);
+});
+
+test('no skills/*/SKILL.md is larger than 20000 bytes', () => {
+  const hits = fs.readdirSync(path.join(REPO_ROOT, 'skills'))
+    .map((d) => path.join(REPO_ROOT, 'skills', d, 'SKILL.md'))
+    .filter((f) => fs.existsSync(f))
+    .map((f) => checkSkillSize(f))
+    .filter(Boolean);
+  assert.deepStrictEqual(hits.map((h) => `${path.relative(REPO_ROOT, h.file)}: ${h.size} bytes`), []);
+});
+
+test('fixture skill whose frontmatter name differs from its folder is flagged', () => {
+  const dir = skillFixture('alpha', { 'SKILL.md': fm(['name: beta', 'description: d']) });
+  const problems = checkSkillLayout(dir);
+  assert.strictEqual(problems.length, 1, problems.join('\n'));
+  assert.match(problems[0], /name "beta".*folder "alpha"/);
+});
+
+test('fixture skill mentioning a missing steps/ file, layers/ file or preflight.js is flagged', () => {
+  const dir = skillFixture('alpha', {
+    'SKILL.md': fm(['name: alpha', 'description: d'],
+      'Run `node ${CLAUDE_SKILL_DIR}/preflight.js` and `${CLAUDE_SKILL_DIR}/write-tasks.js`.\n' +
+      'Read steps/one.md then layers/two.md.\n'),
+  });
+  const problems = checkSkillLayout(dir);
+  for (const ref of ['steps/one.md', 'layers/two.md', 'preflight.js', 'write-tasks.js']) {
+    assert.ok(problems.some((p) => p.includes('missing') && p.includes(ref)), `expected missing ${ref}:\n${problems.join('\n')}`);
+  }
+  assert.strictEqual(problems.length, 4, problems.join('\n'));
+});
+
+test('fixture skill with an orphan steps/ file is flagged naming the file', () => {
+  const dir = skillFixture('alpha', {
+    'SKILL.md': fm(['name: alpha', 'description: d'], 'See steps/used.md.\n'),
+    'steps/used.md': '# used\n',
+    'steps/orphan.md': '# orphan\n',
+  });
+  const problems = checkSkillLayout(dir);
+  assert.strictEqual(problems.length, 1, problems.join('\n'));
+  assert.match(problems[0], /orphan.*steps\/orphan\.md/);
+});
+
+test('fixture skill whose name, references and steps/layers files line up passes', () => {
+  const dir = skillFixture('alpha', {
+    'SKILL.md': fm(['name: alpha', 'description: d'],
+      '!`node ${CLAUDE_SKILL_DIR}/preflight.js`\nSee steps/a.md and layers/b.md.\n' +
+      "Brainstorm's `write-tasks.js` and a rigid skill's `preflight.js` are prose, not references.\n"),
+    'preflight.js': '',
+    'steps/a.md': '# a\n',
+    'layers/b.md': '# b\n',
+  });
+  assert.deepStrictEqual(checkSkillLayout(dir), []);
+});
+
+test('every skills/<name>/ folder lines up with its SKILL.md', () => {
+  const dirs = fs.readdirSync(path.join(REPO_ROOT, 'skills'), { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => path.join(REPO_ROOT, 'skills', e.name));
+  assert.ok(dirs.length > 20, `expected skill folders, got ${dirs.length}`);
+  const problems = dirs.flatMap((d) => checkSkillLayout(d));
+  assert.deepStrictEqual(problems, []);
+});
+
 // --- fixed call sites -------------------------------------------------------
 
 test('brainstorm calls write-tasks.js through ${CLAUDE_SKILL_DIR} (both calls)', () => {
