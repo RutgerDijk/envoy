@@ -687,6 +687,22 @@ test('match CLI with no findings file, or a null/garbage line, prints nothing an
   assert.strictEqual(mustRun(['match', dir, 'lib/a.js', '1x']).stdout, '');
 });
 
+test('match strips a leading / from either path', () => {
+  const d = doc([f({ id: 'r1', line: 10, ...REJECTED })]);
+  assert.strictEqual(match(d, '/lib/a.js', 10).id, 'r1');
+  const d2 = doc([f({ id: 'r2', file: '/lib/a.js', line: 10, ...REJECTED })]);
+  assert.strictEqual(match(d2, 'lib/a.js', 10).id, 'r2');
+});
+
+test('match CLI with a corrupt findings file exits 1 and prints nothing on stdout', () => {
+  const dir = mkTmp();
+  fs.mkdirSync(path.dirname(findingsPath(dir)), { recursive: true });
+  fs.writeFileSync(findingsPath(dir), '{not json');
+  const r = run(['match', dir, 'lib/a.js', '10']);
+  assert.strictEqual(r.status, 1, `exit ${r.status}`);
+  assert.strictEqual(r.stdout, '');
+});
+
 test('match CLI with a missing argument is a usage error (exit 2)', () => {
   const dir = mkTmp();
   assert.strictEqual(run(['match', dir, 'lib/a.js']).status, 2);

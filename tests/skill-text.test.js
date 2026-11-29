@@ -1158,6 +1158,39 @@ test('coderabbit SKILL.md replies with the exact prefix, resolves the thread and
   assert.ok(/no match/i.test(flat) && /unchanged/i.test(flat), 'no file or no match leaves Steps 4–6 unchanged');
 });
 
+// --- task-15 fix round -------------------------------------------------------
+
+function crMatchSection() {
+  const s = read(CR_SKILL_REL);
+  const start = s.search(/^#### Check each comment against the Envoy review findings/m);
+  const end = s.search(/^### Step 4\b/m);
+  return start >= 0 && end > start ? s.slice(start, end) : '';
+}
+
+test('coderabbit match check compares the claim before replying; a different or unsure defect runs Steps 4–6', () => {
+  const t = crMatchSection();
+  assert.ok(t, 'the match subsection must exist before Step 4');
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/`claim`/.test(t), "the hit compares the comment with the finding's `claim`");
+  assert.ok(/same defect/i.test(flat), 'same defect → reply and resolve');
+  assert.ok(/different defect/i.test(flat) && /unsure/i.test(flat), 'a different defect or unsure → treat as no match');
+});
+
+test('coderabbit match check treats a non-zero exit as no match and never reads stderr as a hit', () => {
+  const flat = crMatchSection().replace(/\s+/g, ' ');
+  assert.ok(/non-zero exit/i.test(flat), 'a non-zero exit from match is named');
+  assert.ok(/stderr/i.test(flat) && /never/i.test(flat), 'stderr is never treated as a hit');
+});
+
+test('coderabbit hit reply builds the body safely and names the id sources', () => {
+  const t = crMatchSection();
+  assert.ok(/jq -n --arg body/.test(t) && /--input -/.test(t), 'the hit reply passes the body as JSON via jq -n --arg body … | gh api … --input -');
+  assert.ok(!/--field body="[^"\n]*Checked during the Envoy review/.test(t), 'the reason is never interpolated into a double-quoted --field body');
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/`<comment-id>`[^.]*Step 1/.test(flat), '<comment-id> comes from the Step 1 id field');
+  assert.ok(/`<thread-node-id>`[^.]*Step 6/.test(flat), '<thread-node-id> comes from the Step 6 lookup');
+});
+
 test('coderabbit SKILL.md places the match check before Step 4', () => {
   const s = read(CR_SKILL_REL);
   const m = s.indexOf('review-findings.js" match');
