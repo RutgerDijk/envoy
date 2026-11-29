@@ -423,6 +423,18 @@ function main() {
     // materialize the local file from it.
     const recovered = payloadFromIssue(issueNumber);
     if (recovered) {
+      // Check the order before writing: a payload that cannot run in any
+      // order must leave no local task file behind.
+      try {
+        orderByDependencies(Array.isArray(recovered.tasks) ? recovered.tasks : []);
+      } catch (err) {
+        banner('fatal');
+        say(`the issue's embedded task block has an invalid dependency order (nothing written to .envoy-tasks/${issueNumber}.json)`);
+        say(`  - ${err.message}`);
+        say('');
+        say('Fix dependsOn in the issue\'s task block (or regenerate via /envoy:brainstorm).');
+        return;
+      }
       recovered.issueNumber = Number(issueNumber);
       writeJson(path.join('.envoy-tasks', `${issueNumber}.json`), recovered);
       ensureTasksDirIgnored(CWD);
