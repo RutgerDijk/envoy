@@ -86,7 +86,13 @@ test('additionalContext keeps the routing table and the stack section', () => {
   const ctx = parsed.hookSpecificOutput.additionalContext;
   assert.ok(/^pickup: /m.test(ctx), 'routing table row for pickup missing');
   assert.ok(/^review: /m.test(ctx), 'routing table row for review missing');
-  assert.ok(ctx.includes('stacks/'), 'stack section missing');
+  assert.ok(/Detected stacks:|No specific stacks detected/.test(ctx), 'stack section missing');
+});
+
+test('additionalContext has no trailing whitespace', () => {
+  const parsed = JSON.parse(runHook());
+  const ctx = parsed.hookSpecificOutput.additionalContext;
+  assert.ok(!/\s$/.test(ctx), 'banner must not end with whitespace');
 });
 
 test('output stays lean (<=2000 bytes) when there is no active workflow', () => {
