@@ -234,6 +234,9 @@ function scanFrontmatterQuoting(file) {
   return hits;
 }
 
+// Stub — replaced in the fix commit.
+function hasFrontmatter(_file) { return true; }
+
 function checkSkillSize(file) {
   const size = fs.statSync(file).size;
   return size > SKILL_MAX_BYTES ? { file, size } : null;
@@ -330,6 +333,18 @@ test('fixture list items, block scalars, empty values and body text pass', () =>
   assert.deepStrictEqual(scanFrontmatterQuoting(file), []);
 });
 
+test('fixture with no frontmatter block is reported as missing frontmatter', () => {
+  assert.strictEqual(hasFrontmatter(fixture('# Skill\n\ndescription: Use when: foo\n')), false);
+});
+
+test('fixture with frontmatter behind a BOM has frontmatter and is still scanned', () => {
+  const file = fixture('\uFEFF' + fm(['name: x', 'description: Use when: foo']));
+  assert.strictEqual(hasFrontmatter(file), true);
+  const hits = scanFrontmatterQuoting(file);
+  assert.strictEqual(hits.length, 1, JSON.stringify(hits));
+  assert.strictEqual(hits[0].key, 'description');
+});
+
 test('no skill or agent frontmatter holds an unquoted value YAML would misparse', () => {
   const files = [
     ...skillFiles(),
@@ -338,6 +353,8 @@ test('no skill or agent frontmatter holds an unquoted value YAML would misparse'
       .map((f) => path.join(REPO_ROOT, 'agents', f)),
   ];
   assert.ok(files.length > 20, `expected skill and agent files, got ${files.length}`);
+  const bare = files.filter((f) => !hasFrontmatter(f)).map((f) => path.relative(REPO_ROOT, f));
+  assert.deepStrictEqual(bare, [], 'files without a frontmatter block are not scanned');
   const hits = files.flatMap((f) => scanFrontmatterQuoting(f));
   assert.strictEqual(hits.length, 0, hits
     .map((h) => `${path.relative(REPO_ROOT, h.file)}:${h.line}: ${h.key}: ${h.value}`).join('\n'));
@@ -391,6 +408,16 @@ test('fixture skill with an orphan steps/ file is flagged naming the file', () =
   const problems = checkSkillLayout(dir);
   assert.strictEqual(problems.length, 1, problems.join('\n'));
   assert.match(problems[0], /orphan.*steps\/orphan\.md/);
+});
+
+test('fixture skill mentioning only steps/plan.md.bak leaves steps/plan.md an orphan', () => {
+  const dir = skillFixture('alpha', {
+    'SKILL.md': fm(['name: alpha', 'description: d'], 'Old copy: steps/plan.md.bak\n'),
+    'steps/plan.md': '# plan\n',
+  });
+  const problems = checkSkillLayout(dir);
+  assert.strictEqual(problems.length, 1, problems.join('\n'));
+  assert.match(problems[0], /orphan.*steps\/plan\.md/);
 });
 
 test('fixture skill whose name, references and steps/layers files line up passes', () => {
