@@ -221,6 +221,7 @@ test('observe (default profile): failure -> would-block record appended, exit 0,
   const rec = log[0];
   assert.strictEqual(rec.hook, 'stop-verify');
   assert.strictEqual(rec.kind, 'would-block');
+  assert.strictEqual(rec.gate, 'stop-verify', 'gate field, like the other observe-log records');
   assert.ok(typeof rec.ts === 'string' && !Number.isNaN(Date.parse(rec.ts)));
   assert.ok(/node check\.js/.test(rec.command), rec.command);
   assert.deepStrictEqual(rec.files, ['src/a.js']);
@@ -408,6 +409,17 @@ test('ENVOY_DISABLED_HOOKS=stop-verify -> disabled', () => {
   assert.strictEqual(stop(dir, { ENVOY_HOOK_PROFILE: 'strict' }).code, 2);
 });
 
+test('stop-verify disabled -> accumulator does not grow the pending file', () => {
+  const dir = makeRepo();
+  hook('post-edit-accumulator', dir, {
+    tool_name: 'Edit', cwd: dir, tool_input: { file_path: path.join(dir, 'src/a.js') },
+  }, { ENVOY_DISABLED_HOOKS: 'stop-verify' });
+  assert.deepStrictEqual(pending(dir), []);
+  // control
+  edit(dir, 'src/a.js');
+  assert.strictEqual(pending(dir).length, 1);
+});
+
 test('minimal profile -> does not run', () => {
   const dir = makeRepo();
   write(dir, 'FAIL', '');
@@ -435,9 +447,19 @@ test('hook throws (pending path is a directory) -> exit 0 even under strict', ()
 test('run() called directly with garbage input returns 0 and never throws', () => {
   const sv = require(path.join(REPO_ROOT, 'hooks', 'stop-verify.js'));
   assert.strictEqual(sv.run('{not json'), 0);
-  assert.strictEqual(sv.run(undefined), 0);
+  // hermetic: point cwd at an empty temp dir, never at the real worktree
+  assert.strictEqual(sv.run(JSON.stringify({ cwd: makeTmpDir() })), 0);
+  assert.strictEqual(sv.run('null'), 0);
 });
 
+// The accumulator also writes stop-batch-lint's temp file for SESSION.
+try {
+  const prevSession = process.env.CLAUDE_SESSION_ID;
+  process.env.CLAUDE_SESSION_ID = SESSION;
+  const acc = require(path.join(REPO_ROOT, 'hooks', 'post-edit-accumulator.js')).getAccumulatorPath();
+  if (prevSession === undefined) delete process.env.CLAUDE_SESSION_ID; else process.env.CLAUDE_SESSION_ID = prevSession;
+  fs.rmSync(acc, { force: true });
+} catch (_) {}
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
