@@ -10,7 +10,7 @@
  *  - git restore with a whole-tree pathspec, unless --staged/-S is given
  *    without --worktree/-W
  *  - git clean with -f/--force and no pathspec (a whole-tree pathspec counts
- *    as none)
+ *    as none); `-fn` is blocked too (conservative: run `git clean -n`)
  *  - git push --force / -f (also inside a short-flag cluster such as -uf)
  *  - git branch -D, or --delete/-d with --force/-f
  *  - git stash drop / git stash clear

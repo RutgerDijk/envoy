@@ -54,7 +54,7 @@ A whole-tree checkout, a hard reset or a forced push throws away work in one com
 | `git checkout` with pathspec `.`, `./`, `./*`, `:/` or `*` | Name the paths: `git checkout -- <path>...` |
 | `git checkout -f` / `--force` (with or without a branch, also `-fq`) | Commit or `git stash push -u -m "<tag>"` first, then a plain `git checkout <branch>` |
 | `git restore` with pathspec `.`, `./`, `./*`, `:/` or `*` (allowed when `--staged` is given without `--worktree`) | Name the paths: `git restore <path>...`; unstage with `git restore --staged <path>` |
-| `git clean -f` / `--force` with no pathspec | `git clean -n` first, then `git clean -f <pathspec>` |
+| `git clean -f` / `--force` with no pathspec or a whole-tree one (`-fn` too: the guard is conservative) | `git clean -n` first, then `git clean -f <pathspec>` |
 | `git push --force` / `-f` | `git push --force-with-lease` |
 | `git branch -D` (or `-d --force`) | `git branch -d <branch>` (after merge) |
 | `git stash drop` / `git stash clear` | `git stash list`, find the entry by its message and confirm it; the confirmed `git stash drop stash@{n}` needs `ENVOY_OVERRIDE=1` |
