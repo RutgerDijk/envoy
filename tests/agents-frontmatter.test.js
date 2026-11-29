@@ -409,6 +409,18 @@ test('finding-refuter.md handles duplicates and earlier rejections', () => {
   assert.ok(/earlier rejection|rejected in an earlier pass|previous pass/i.test(refuterFlat), 'must match a repeated finding to its earlier rejection');
 });
 
+test('finding-refuter.md never reuses a carried duplicate rejection and judges only the sent findings', () => {
+  assert.ok(/`?duplicate of …`? is never reused|duplicate of <id>`? is never reused/i.test(refuterFlat),
+    'an earlier rejection whose reason is "duplicate of" must never be reused');
+  assert.ok(/only for (the )?ids in the findings[- ]to[- ]judge list/i.test(refuterFlat), 'verdicts only for ids in the findings-to-judge list');
+  assert.ok(/reference only/i.test(refuterFlat), 'the previous-pass rejections are reference only');
+  const ref = aiReviewText.slice(aiReviewText.indexOf('subagent_type: "envoy:finding-refuter"'));
+  const prompt = ref.slice(0, ref.indexOf('\n})')).replace(/\s+/g, ' ');
+  assert.ok(/duplicate of" is never reused|duplicate of …" is never reused/i.test(prompt), 'the dispatch prompt says a duplicate rejection is never reused');
+  assert.ok(/reference only/i.test(prompt) && /only for (the )?ids in the findings[- ]to[- ]judge list/i.test(prompt),
+    'the dispatch prompt limits verdicts to the findings to judge');
+});
+
 test('finding-refuter.md outputs exactly one fenced json block naming review-findings.js verdicts', () => {
   assert.ok(/exactly one fenced `?json`? block/i.test(refuterFlat), 'must require exactly one fenced json block');
   assert.ok(/review-findings\.js verdicts/.test(refuterText), 'must name the verdicts command its output feeds');
