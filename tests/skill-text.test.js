@@ -602,6 +602,81 @@ test('cleanup force-deletes a branch only after gh reports the PR MERGED, with t
   assert.ok(/AskUserQuestion/.test(s), 'a non-merged branch must stop and ask the user');
 });
 
+// --- task-6 fix round -------------------------------------------------------
+
+test('fixture with an unterminated fence at EOF is still scanned', () => {
+  const hits = scanDestructive(fixture('# Skill\n\n```bash\ngit reset --hard origin/main\n'));
+  assert.strictEqual(hits.length, 1, formatDestructive(hits));
+  assert.strictEqual(hits[0].line, 4);
+});
+
+test('fixture `git checkout <x> .` is flagged (placeholders read as words, not redirects)', () => {
+  const hits = scanDestructive(fixture('```bash\ngit checkout <branch> .\n```\n'));
+  assert.strictEqual(hits.length, 1, formatDestructive(hits));
+  assert.strictEqual(hits[0].rule, 'checkout');
+});
+
+// Code blocks of wiki-sync that mention a variable.
+function wikiBlocksUsing(name) {
+  const re = new RegExp(`\\$\\{?${name}\\b`);
+  return fencedBlocks(read('skills/wiki-sync/SKILL.md'))
+    .map((b) => b.lines.join('\n'))
+    .filter((t) => re.test(t));
+}
+
+test('wiki-sync: every block that uses WIKI_PATH, PROJECT_ROOT or REPO sets or guards it', () => {
+  const setters = {
+    WIKI_PATH: /WIKI_PATH=\$\(mktemp -d\)/,
+    PROJECT_ROOT: /PROJECT_ROOT=\$\(git rev-parse --show-toplevel\)/,
+    REPO: /REPO=\$\(gh repo view/,
+  };
+  for (const [name, setter] of Object.entries(setters)) {
+    const blocks = wikiBlocksUsing(name);
+    assert.ok(blocks.length > 0, `expected blocks using ${name}`);
+    for (const t of blocks) {
+      if (setter.test(t)) continue;
+      assert.ok(new RegExp(`${name}="<[^>]+>"`).test(t), `block must set ${name} from the printed value:\n${t}`);
+      assert.ok(t.includes(`: "\${${name}:?`), `block must guard ${name} with :?:\n${t}`);
+    }
+  }
+  for (const t of wikiBlocksUsing('WIKI_PATH')) {
+    if (/cd "\$WIKI_PATH"/.test(t)) {
+      assert.ok(/cd "\$WIKI_PATH" \|\| exit 1/.test(t), `cd into the clone must stop on failure:\n${t}`);
+    }
+  }
+});
+
+test('wiki-sync: the commit/push block checks it is in the wiki clone first', () => {
+  const blocks = fencedBlocks(read('skills/wiki-sync/SKILL.md')).map((b) => b.lines.join('\n'));
+  const push = blocks.filter((t) => /git push/.test(t));
+  assert.ok(push.length > 0, 'expected a push block');
+  for (const t of push) {
+    const check = t.indexOf('git remote get-url origin');
+    assert.ok(check >= 0 && /\.wiki\.git/.test(t), `push block must check the origin ends with .wiki.git:\n${t}`);
+    assert.ok(check < t.indexOf('git add'), 'the origin check must come before git add');
+  }
+});
+
+test('wiki-sync: removes the temp clone after the push, guarded to the temp dir', () => {
+  const blocks = fencedBlocks(read('skills/wiki-sync/SKILL.md')).map((b) => b.lines.join('\n'));
+  const rm = blocks.find((t) => t.includes('rm -rf -- "$WIKI_PATH"'));
+  assert.ok(rm, 'wiki-sync must remove the temp clone with rm -rf -- "$WIKI_PATH"');
+  assert.ok(/-n "\$WIKI_PATH"/.test(rm), 'removal must run only when WIKI_PATH is non-empty');
+  assert.ok(/TMPDIR/.test(rm), 'removal must check WIKI_PATH is under the system temp dir');
+  const s = read('skills/wiki-sync/SKILL.md');
+  assert.ok(s.indexOf('rm -rf -- "$WIKI_PATH"') > s.lastIndexOf('git push'), 'removal must come after the push');
+});
+
+test('review cleanup layer requires a clean tree before each category and reverts every porcelain path', () => {
+  const s = read('skills/review/layers/cleanup.md');
+  assert.ok(!/cleanup-before\.txt/.test(s), 'the before/after porcelain diff is gone');
+  assert.ok(/git status --porcelain/.test(s) && /STOP/.test(s), 'a dirty tree before a category must STOP');
+  assert.ok(/git status --porcelain -uall/.test(s), 'the revert list must come from git status --porcelain -uall');
+  assert.ok(s.includes('git restore --source=HEAD --staged --worktree -- '), 'staged changes and deletions restore from HEAD');
+  assert.ok(/R\s+old -> new/.test(s), 'renames must be handled (restore old, rm new)');
+  assert.ok(/rm -- "<[^>]+>"/.test(s), 'untracked files go by rm -- "<file>"');
+});
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
