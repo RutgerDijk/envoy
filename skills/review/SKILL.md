@@ -16,6 +16,7 @@ allowed-tools:
   - Skill
   - Agent
   - SendMessage
+  - AskUserQuestion
   - WebFetch
 model: opus
 context: fork
@@ -192,7 +193,7 @@ server), it is not silently skipped — see "If the layer cannot run" in
 | 0.5: Cleanup | ✓ / ⊘ | N items removed |
 | 0.5 re-run | ✓ / ⊘ | N items removed (after L1 fixes) |
 | 0.75: Tests | ✓ / ✗ / ⊘ | full-suite result (⊘ = no test command resolved) |
-| 1: AI Review | ✓ / ⊘ | N findings, N fixed |
+| 1: AI Review | ✓ / ✗ / ⊘ | N findings: N fixed, N waived, N rejected, N reported (from `$FINDINGS_CLI status .`) |
 | 0.75 re-run | ✓ / ✗ / ⊘ | full-suite result after L1 fixes (⊘ = no L1 fixes) |
 | 2: Visual | ✓ / ⊘ / ⚠ | N issues found |
 | 3: Docs | ✓ / ⊘ | N APIs documented |
@@ -228,6 +229,21 @@ only the handoff. So on Trivial tier, set `testsLayerStatus = 'skipped'`
 with the reason below *without running the layer* — never omit the entry
 and never invent a `'passed'` you didn't check.
 
+**Layer 1 status is computed, not asserted.** Run the findings CLI once,
+after Layer 1 has resolved its findings (expand `$FINDINGS_CLI` to the full
+command):
+
+```bash
+$FINDINGS_CLI status .
+```
+
+Its first word (`approved` or `changes-required`) is `findingsStatus`. Its
+count lines (`open`, `fixed`, `waived`, `rejected`, `reported`,
+`needs_validation`) are `findingsCounts`. The Layer 1 row of the report and
+the handoff's Layer 1 entry both come from this same command's output:
+`findings` is the total of the counts, `waived` and `rejected` are those
+counts. Never type `approved` yourself.
+
 Every layer's status is a **named variable set by that layer when it ran**
 — `'passed'`, `'fixed'`, `'skipped'`, or `'failed'` (the enum the schema
 allows). Both the gate and the `layers[]` array below read those same
@@ -238,7 +254,12 @@ decision. A layer that did not run for this tier is `'skipped'`.
 // Set by each layer as it completes — never hardcode a status here.
 const lintStatus     = /* Layer 0    */ 'passed';
 const cleanupStatus  = /* Layer 0.5  */ 'fixed';
-const aiReviewStatus = /* Layer 1    */ 'fixed';
+// Layer 1: from `$FINDINGS_CLI status .` (see above). changes-required →
+// 'failed'; approved → 'fixed' when Layer 1 committed fixes, else 'passed'.
+// Skipped for this tier → 'skipped' and findingsStatus = 'approved' (no findings file).
+const aiReviewStatus = findingsStatus === 'changes-required' ? 'failed'
+  : layer1Committed ? 'fixed' : 'passed';
+const reviewCount = Object.values(findingsCounts).reduce((a, b) => a + b, 0);
 const visualStatus   = /* Layer 2    */ 'skipped';
 const docsStatus     = /* Layer 3    */ 'skipped';
 // testsLayerStatus  — Layer 0.75, or its post-Layer-1 re-run (see above).
@@ -257,12 +278,15 @@ const handoff = {
   $schemaVersion: '1',
   issueNumber: handoffIn.issueNumber,
   branch: handoffIn.branch,
-  reviewStatus: allLayersPassed ? 'approved' : 'needs-fixes',
+  // First word of `$FINDINGS_CLI status .` when no other layer failed;
+  // a failed tests/lint/other layer still blocks with needs-fixes.
+  reviewStatus: allLayersPassed ? findingsStatus : 'needs-fixes',
   layers: [
     { name: 'lint', status: lintStatus, findings: lintCount },
     { name: 'cleanup', status: cleanupStatus, findings: cleanupCount },
     testsLayerEntry,
-    { name: 'ai-review', status: aiReviewStatus, findings: reviewCount },
+    { name: 'ai-review', status: aiReviewStatus, findings: reviewCount,
+      waived: findingsCounts.waived, rejected: findingsCounts.rejected },
     { name: 'visual', status: visualStatus, findings: 0 },
     { name: 'docs', status: docsStatus, findings: 0 },
   ],
@@ -276,7 +300,8 @@ fs.writeFileSync('.envoy/review/handoff-to-finalize.json', JSON.stringify(handof
 require('../../lib/ledger').appendEvent(process.cwd(), { type: 'handoff-written', from: 'review', to: 'finalize' });
 ```
 
-Finalize preflight requires `reviewStatus === "approved"`; any other value blocks finalize.
+Finalize preflight requires `reviewStatus === "approved"`; any other value
+(`changes-required`, `needs-fixes`) blocks finalize.
 
 ---
 
@@ -290,6 +315,7 @@ pickup → review → finalize
 **Spawns (leaf subagents only — no nested spawning):**
 - Layer 0.5: fresh cleanup agent (inline prompt)
 - Layer 1: `envoy:code-reviewer`, plus `envoy:security-audit` in the same message (when securitySensitive)
+- Layer 1: `envoy:finding-refuter` (after both reviewers, before any fix)
 
 **Invokes (via Skill tool):**
 - Layer 2: `envoy:visual-review`

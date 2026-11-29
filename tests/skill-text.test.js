@@ -1035,7 +1035,7 @@ test('review SKILL.md handoff step computes reviewStatus from $FINDINGS_CLI stat
 
 test('review SKILL.md Layer 1 report row and handoff findings count come from the status counts', () => {
   const s = read('skills/review/SKILL.md');
-  const row = s.split('\n').find((l) => /^\| 1: AI Review \|/.test(l)) || '';
+  const row = s.split('\n').find((l) => /^\| 1: AI Review \|.*✓/.test(l)) || '';
   assert.ok(/waived/.test(row) && /rejected/.test(row), 'the Layer 1 report row shows waived and rejected counts');
   const flat = reviewHandoffSection().replace(/\s+/g, ' ');
   assert.ok(/same (command|output)/i.test(flat), 'report row and handoff counts come from the same status output');

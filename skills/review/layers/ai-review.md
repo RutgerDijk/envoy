@@ -324,24 +324,94 @@ again.
 in the Layer 1 result. The `issue` and `concern` findings stay without a
 verdict, which keeps the review status at `changes-required`.
 
-## Apply Fixes from Layer 1
+## Apply Fixes from Layer 1: resolve findings by tier
 
 The findings come from `.envoy/review/findings.json`, not from the reviewer
 text. Each reviewer's single fenced json block was saved to a temp file in
-Step 3 and `$FINDINGS_CLI add` parsed it into the findings file; act on the
-findings it holds.
+Step 3, `$FINDINGS_CLI add` parsed it into the findings file, and Step 4
+gave each finding a verdict and a tier. Act on the findings the file holds,
+by verdict and tier. The rules are mechanical; do not judge a finding again
+here (expand `$FINDINGS_CLI` as in Step 1).
 
-For each finding:
-- **Obvious fixes** — apply immediately
-- **Ambiguous** — present to user for decision
+Print the findings with their verdict, tier and resolution:
 
 ```bash
-git add <fixed-files>
-git commit -m "fix: address review findings
-
-- <fix 1>
-- <fix 2>"
+node -e 'const d=require("./.envoy/review/findings.json");for(const f of d.findings)console.log([f.id,f.level,f.verdict||"-",f.tier||"-",f.resolution,f.file+":"+f.line,f.claim].join(" | "))'
 ```
+
+**1. `needs_validation` — ask the user first.** For each `needs_validation`
+finding, ask the user through `AskUserQuestion`, using the refuter's
+`question` text as the question (add the finding's file:line and claim).
+Offer "Confirmed (real defect)" and "Rejected (not a defect)". Save the
+answer as a verdict with the Write tool to
+`.envoy/review/verdicts-user.json` (overwrite on every pass), then apply it:
+
+```json
+[
+  { "id": "<id>", "verdict": "confirmed", "tier": "floor|reflex|finish", "evidence": "<user answer>" },
+  { "id": "<id>", "verdict": "rejected", "reason": "<user answer>" }
+]
+```
+
+```bash
+$FINDINGS_CLI verdicts . .envoy/review/verdicts-user.json
+```
+
+A confirmed answer carries a tier: keep the tier the refuter gave, or ask
+the user for it in the same question when the refuter gave none. The
+finding is then resolved by the rules below, like every other confirmed
+finding.
+
+**2. Confirmed `floor` — fix it, no question.** A confirmed `floor` finding
+is always fixed. Do not ask the user and do not offer a waiver
+(`$FINDINGS_CLI waive` refuses a floor finding). Fix it, commit, and record
+the fix commit:
+
+```bash
+git add -- <fixed-files>
+git commit -m "fix: <what the finding was> (review <id>)"
+$FINDINGS_CLI resolve . <id> <sha>
+```
+
+`<sha>` is the commit you just made (`git rev-parse --short HEAD`). One
+commit may fix several findings; run `resolve` once per finding id.
+
+**3. Confirmed `reflex` — the user decides: fix (recommended) or waive.** For
+each confirmed `reflex` finding, ask the user through `AskUserQuestion` with
+the finding's file:line, claim and fix, and two options:
+
+- "Fix it (Recommended)" — fix, commit and run
+  `$FINDINGS_CLI resolve . <id> <sha>` as for floor.
+- "Waive it" — the user gives a reason specific to this change (why this
+  defect is acceptable in this diff, not a general "low priority"). Store
+  the user's reason as given:
+
+```bash
+$FINDINGS_CLI waive . <id> "<the user's reason>"
+```
+
+Only the user grants a waiver. The agent never waives on its own: not to
+save time, not because the fix looks risky, not for a finding the agent
+thinks is minor. If the user's reason is generic, ask once more for a reason
+specific to this change.
+
+**4. `finish` and `rejected` — report, do not act.** Confirmed `finish`
+findings and `note` findings (tier `finish`, resolution `reported`) are
+listed in the Layer 1 report with their tier and not acted on. `rejected`
+findings are listed with the refuter's or the user's reason and not acted
+on. Do not fix them in this pass.
+
+**5. Read the status.** When every finding is resolved, run:
+
+```bash
+$FINDINGS_CLI status .
+```
+
+The first line is `approved` or `changes-required`; the count lines
+(`open`, `fixed`, `waived`, `rejected`, `reported`, `needs_validation`) feed
+the Layer 1 report row and the handoff (see "Write the finalize handoff" in
+SKILL.md). Never write the status by hand. A `changes-required` status means
+a finding is still open; name it in the Layer 1 result.
 
 ## If Layer 1 Produced Fixes: Re-run Layer 0.5
 
