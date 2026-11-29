@@ -169,9 +169,10 @@ scratchpad section and this block.
   `task`, `tier`, `trimmed`, `lines`, `maxLines`) — the CLI writes it;
   the dispatcher does not hand-edit the ledger.
 - A prompt still over budget after both trims is dispatched as-is with
-  the `BUDGET: over` verdict noted; the tier is advisory.
-- The model tier (haiku/sonnet/opus) is **advisory text only** — it does
-  not change the Agent tool's model.
+  the `BUDGET: over` verdict noted; the complexity tier sets the prompt
+  budget only, never the model.
+- The implementer always dispatches with `model: "opus"`; both reviewers
+  dispatch with `model: "sonnet"`. Each `Agent({` call below names its model.
 
 **Dispatch — paste the printed prompt.** Pass everything after the
 `===== PROMPT =====` line to the Agent call unchanged:
@@ -179,6 +180,7 @@ scratchpad section and this block.
 ```
 Agent({
   subagent_type: "general-purpose",
+  model: "opus",
   description: "Implement Task N",
   prompt: `<everything after ===== PROMPT ===== from the build CLI>`
 })
@@ -203,6 +205,7 @@ verification and reporting only, no Edit/Write.
 ```
 Agent({
   subagent_type: "general-purpose",
+  model: "sonnet",
   description: "Spec compliance review for Task N",
   prompt: `${EXECUTION_ANNOUNCE}
 
@@ -272,6 +275,7 @@ verification and reporting only, no Edit/Write.
 ```
 Agent({
   subagent_type: "general-purpose",
+  model: "sonnet",
   description: "Code quality review for Task N",
   prompt: `${EXECUTION_ANNOUNCE}
 

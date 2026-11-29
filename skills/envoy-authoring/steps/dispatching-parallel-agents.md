@@ -87,14 +87,17 @@ Each agent gets:
 
 ```
 Agent({
+  model: "sonnet",
   description: "Fix UserService.GetById null reference",
   prompt: `Fix the failing tests in backend/tests/UserServiceTests.cs`
 })
 Agent({
+  model: "sonnet",
   description: "Fix UserCard component not rendering",
   prompt: `Fix the failing tests in frontend/src/components/__tests__/UserCard.test.tsx`
 })
 Agent({
+  model: "sonnet",
   description: "Fix migration rollback issue",
   prompt: `Fix the migration rollback issue in backend/Migrations/`
 })

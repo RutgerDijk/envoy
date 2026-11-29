@@ -125,8 +125,8 @@ For each task:
    with the task's tier from preflight's `### Complexity` table. It runs
    `checkBudget` (Iron Laws excluded as fixed overhead); over budget, it
    trims Reference first, then Context, and records the trim in the
-   ledger. Write each section as a plain markdown file in `D=$(mktemp -d)` (recipe in `prompts.md`) and dispatch the implementer with everything the CLI prints after `===== PROMPT =====`, pasted unchanged — never a pointer-only prompt, which bypasses `contract.json`'s Iron-Law invariant. The model tier is advisory
-   only.
+   ledger. Write each section as a plain markdown file in `D=$(mktemp -d)` (recipe in `prompts.md`) and dispatch the implementer with everything the CLI prints after `===== PROMPT =====`, pasted unchanged — never a pointer-only prompt, which bypasses `contract.json`'s Iron-Law invariant. The implementer
+   dispatches with `model: "opus"`; both reviewers with `model: "sonnet"`.
 3. Once the implementer completes, dispatch BOTH reviewers — spec
    compliance and code quality — **in the same message/turn**, so they
    run concurrently. Both are read-only (review-only prompts, no
@@ -151,21 +151,37 @@ For each task:
    point can't be reconciled by that split, don't silently pick a
    side — raise it to the user and wait for a decision before
    dispatching the fix round.
-5. If the merged list has issues: dispatch ONE fix round to the
-   implementer with the full merged list (not two separate
-   fix-and-re-review cycles).
-6. If fixes were made: re-review, but ONLY with the reviewer(s) whose
-   findings were addressed and remain relevant to re-check — this
-   mirrors the "failed reviewer only" re-review rule already used
-   across this pickup run's task loop (e.g., if only the code-quality
-   reviewer raised issues, only code-quality re-reviews; don't re-run a
-   reviewer that already approved).
+5. **Fix rounds — at most three.** If the merged list has issues, send
+   the full merged list of open findings to the implementer as one fix
+   round (not two separate fix-and-re-review cycles):
+   - **Round 1 and round 2** go to the same implementer agent — continue
+     it with `SendMessage` (its agent ID from the dispatch), so it keeps
+     its context of the task.
+   - **Round 3** goes to a fresh implementer with no history: a new
+     Agent dispatch with `model: "opus"`, its prompt built by the same
+     `context-budget.js build` recipe as step 2 (full task slice, sibling
+     index, Iron Laws) plus the findings still open — not the earlier
+     rounds' transcript.
+   - **After round 3**, if a re-review still reports open findings,
+     pickup stops and asks the user through `AskUserQuestion` — never a
+     fourth round. List the findings still open and offer options
+     such as: fix them by hand, waive them with a reason, or remove the
+     task from scope through the Blocker Protocol. Wait for the answer.
+6. **Re-review after each fix round** covers only the findings still
+   open and runs only the reviewer(s) that raised them — this mirrors
+   the "failed reviewer only" re-review rule used across this pickup
+   run's task loop (e.g., if only the code-quality reviewer raised
+   issues, only code-quality re-reviews; don't re-run a reviewer that
+   already approved). Give that reviewer the open findings and the new
+   diff. A finding it confirms fixed is closed; one it reports again
+   stays open for the next round.
 7. Commit.
 8. Update session state and progress: `[===-------] N/Total tasks complete`
 
 This collapses the critical path from five serial agent turns
 (implementer → spec-review → fix → quality-review → fix) to roughly
-three (implementer → reviewers-concurrently → one fix round),
+three (implementer → reviewers-concurrently → a fix round, at most
+three rounds),
 without weakening review — both reviewers still see the full diff and
 the full task spec, just not each other's turn to wait on.
 
