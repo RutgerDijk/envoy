@@ -5,7 +5,8 @@
 /**
  * Blocked (exit 2, stderr names the command and its safe form):
  *  - git reset --hard
- *  - git checkout <...> with a whole-tree pathspec (`.`, `:/`, `*`)
+ *  - git checkout with a whole-tree pathspec (`.`, `./`, `./*`, `:/`, `*`),
+ *    or with -f/--force (also in a short cluster such as -fq)
  *  - git restore with a whole-tree pathspec, unless --staged/-S is given
  *    without --worktree/-W
  *  - git clean with -f/--force and no pathspec (a whole-tree pathspec counts
@@ -22,7 +23,9 @@
  * chain (`&&`, `;`, `||`, `|`, newline, subshell) is split into segments and
  * each is judged on its own. Quoted text is one word, so `echo "git reset
  * --hard"` is not a git command. Known limits (false negatives): command
- * substitution `$(...)`, `sh -c "..."`, aliases, and `+refspec` force pushes.
+ * substitution `$(...)`, `sh -c "..."`, `xargs`/`nice` wrappers (not
+ * unwrapped), aliases, `+refspec` force pushes, and remote branch deletion
+ * via `git push --delete` or a `:ref` refspec.
  *
  * Override: ENVOY_OVERRIDE in the hook environment, or as an inline
  * assignment on the matching segment (`ENVOY_OVERRIDE=1 git reset --hard`),
@@ -35,13 +38,14 @@
 
 const { tokenize, parsePrefix } = require('./config-protection');
 
-const WHOLE_TREE = new Set(['.', ':/', '*']);
+const WHOLE_TREE = new Set(['.', './', './*', ':/', '*']);
 
 // Git global options that consume the next word when not written as --opt=val.
 const GIT_GLOBAL_ARG_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
 
 const SAFE = {
   reset: 'save the work instead: `git stash push -u -m "<tag>"` (restore with `git stash apply <sha>`) or a WIP commit',
+  checkoutForce: 'commit or `git stash push -u -m "<tag>"` first, then a plain `git checkout <branch>` (no -f)',
   checkout: 'name the paths to discard: `git checkout -- <path>...` (check `git status` first)',
   restore: 'name the paths to discard: `git restore <path>...`, or unstage only with `git restore --staged <path>`',
   clean: 'run `git clean -n` first to see what would go, then `git clean -f <pathspec>`',
@@ -109,6 +113,7 @@ function classify(sub, args) {
     case 'reset':
       return hasLong(args, '--hard') ? 'reset' : null;
     case 'checkout':
+      if (hasLong(args, '--force') || hasShort(args, 'f')) return 'checkoutForce';
       return hasWholeTree(args) ? 'checkout' : null;
     case 'restore': {
       if (!hasWholeTree(args)) return null;
