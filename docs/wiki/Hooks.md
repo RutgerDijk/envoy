@@ -51,8 +51,9 @@ A whole-tree checkout, a hard reset or a forced push throws away work in one com
 | Blocked command | Safe form |
 |-----------------|-----------|
 | `git reset --hard` | `git stash push -u -m "<tag>"` (restore with `git stash apply <sha>`) or a WIP commit |
-| `git checkout` with pathspec `.`, `:/` or `*` | Name the paths: `git checkout -- <path>...` |
-| `git restore` with pathspec `.`, `:/` or `*` (allowed when `--staged` is given without `--worktree`) | Name the paths: `git restore <path>...`; unstage with `git restore --staged <path>` |
+| `git checkout` with pathspec `.`, `./`, `./*`, `:/` or `*` | Name the paths: `git checkout -- <path>...` |
+| `git checkout -f` / `--force` (with or without a branch, also `-fq`) | Commit or `git stash push -u -m "<tag>"` first, then a plain `git checkout <branch>` |
+| `git restore` with pathspec `.`, `./`, `./*`, `:/` or `*` (allowed when `--staged` is given without `--worktree`) | Name the paths: `git restore <path>...`; unstage with `git restore --staged <path>` |
 | `git clean -f` / `--force` with no pathspec | `git clean -n` first, then `git clean -f <pathspec>` |
 | `git push --force` / `-f` | `git push --force-with-lease` |
 | `git branch -D` (or `-d --force`) | `git branch -d <branch>` (after merge) |
@@ -65,7 +66,7 @@ How it reads a command:
 - A chain joined with `&&`, `;`, `||`, `|` or a newline is split into segments (the config-protection tokenizer); the guard blocks when any segment matches.
 - Prefixes the shell strips (`VAR=val`, `sudo`, `env`, `if`/`then`) and git global options (`-C <dir>`, `-c <k=v>`, `--git-dir`, `--work-tree`, `--no-pager`) are skipped.
 - Quoted text is one word, so `echo "git reset --hard"` and `git commit -m "reset --hard"` are not blocked.
-- Known limits (not blocked): commands inside `$(...)` or `sh -c "..."`, git aliases, and `+refspec` force pushes.
+- Known limits (not blocked): commands inside `$(...)` or `sh -c "..."`; `xargs` and `nice` wrappers (not unwrapped); git aliases; `+refspec` force pushes; remote branch deletion with `git push --delete` or a `:ref` refspec.
 
 **Override:** set `ENVOY_OVERRIDE` in the hook environment, or write it as an inline prefix on the matching segment (`ENVOY_OVERRIDE=1 git reset --hard`), to a value other than empty, `0` or `false`. The command then runs and the guard appends `{"kind": "override", "gate": "git-guard", "command": ...}` to `.envoy/observe-log.jsonl`. An inline prefix on another segment of the chain does not count. `ENVOY_DISABLED_HOOKS=git-guard` turns the guard off; it runs in every profile.
 
