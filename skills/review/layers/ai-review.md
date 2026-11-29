@@ -231,7 +231,93 @@ Report the failed reviewer by name in the Layer 1 result.
 
 Now that security is no longer excluded for the code reviewer, the same
 defect can arrive from both reviewers. Do not dedupe here; the refuter
-step that follows both reviewers handles duplicates.
+in Step 4 handles duplicates.
+
+### Step 4: Refute the issue and concern findings
+
+Before anything is fixed, a fresh read-only refuter that did not write the
+findings tries to disprove each one. Run this step after both reviewers'
+findings are added in Step 3, and before "Apply Fixes from Layer 1".
+
+`note` findings are not sent to the refuter. They get tier `finish` and
+resolution `reported` automatically when `verdicts` runs below.
+
+Collect the input (expand `$FINDINGS_CLI` as in Step 1). The `issue` and
+`concern` findings of this pass that have no verdict yet:
+
+```bash
+node -e 'const d=require("./.envoy/review/findings.json");console.log(JSON.stringify(d.findings.filter(f=>(f.level==="issue"||f.level==="concern")&&f.verdict===undefined),null,2))'
+```
+
+The findings rejected in a previous pass, with their reasons (carried over
+by `init`):
+
+```bash
+$FINDINGS_CLI rejected .
+```
+
+If there are no `issue` or `concern` findings without a verdict, skip the
+dispatch: write `[]` to `.envoy/review/verdicts-refuter.json`, still run the
+`verdicts` command below (so notes get tier `finish`), and report the refuter
+as `⊘ (nothing to refute)`.
+
+Otherwise dispatch the refuter, a fresh **Sonnet** agent with NO
+implementation context:
+
+```
+Agent({
+  subagent_type: "envoy:finding-refuter",
+  model: "sonnet",
+  description: "Refute review findings",
+  prompt: `You are refuting review findings. You did not write them; try to disprove each one.
+
+  **Findings to judge (the issue and concern findings of this pass):**
+  <paste the JSON array printed by the node -e command above>
+
+  **Findings rejected in a previous pass (with reasons):**
+  <paste the JSON printed by $FINDINGS_CLI rejected .>
+
+  When a finding repeats a previous-pass rejection, match it to the earlier
+  rejection and return "rejected" with that reason, unless the code at that
+  line changed so the reason no longer holds.
+
+  Read each finding's file and line yourself. Return one verdict per id:
+  "confirmed" with file:line "evidence", "rejected" with a "reason", or
+  "needs_validation" with the "question" you cannot answer from the code;
+  every verdict carries a "tier" ("floor" | "reflex" | "finish"). The same
+  defect from two sources: confirm one, reject the other with reason
+  "duplicate of <id>".
+
+  Tools allowed: Read, Grep, Glob ONLY (read-only)
+
+  Output format (your final message): a JSON array of verdicts. Fence it:
+  exactly one fenced json block in the whole reply, containing the array,
+  and nothing after it.
+  `
+})
+```
+
+Take the content of the refuter's single fenced json block and save it with
+the Write tool to `.envoy/review/verdicts-refuter.json`. Overwrite on every
+pass; never reuse a file from an earlier pass. Then apply it:
+
+```bash
+$FINDINGS_CLI verdicts . .envoy/review/verdicts-refuter.json
+```
+
+`verdicts` exits 0 when every verdict is valid. It exits 1 and prints the
+errors when the reply is not a JSON array, an id is unknown, a `confirmed`
+verdict has no tier or a `rejected` verdict has no reason.
+
+**Invalid reply — retry once.** Send the reply back to the refuter once with
+SendMessage to the agent id returned by its Agent call, quoting the printed
+errors and asking for the corrected array as one fenced json block. Save the
+new reply over `.envoy/review/verdicts-refuter.json` and run `verdicts`
+again.
+
+**Second failure — do not retry again.** Report the refuter failure by name
+in the Layer 1 result. The `issue` and `concern` findings stay without a
+verdict, which keeps the review status at `changes-required`.
 
 ## Apply Fixes from Layer 1
 
