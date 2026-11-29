@@ -201,6 +201,18 @@ const CODE_REVIEWER = path.join(AGENTS_DIR, 'code-reviewer.md');
 const reviewerText = fs.existsSync(CODE_REVIEWER) ? fs.readFileSync(CODE_REVIEWER, 'utf8') : '';
 const AI_REVIEW = path.join(__dirname, '..', 'skills', 'review', 'layers', 'ai-review.md');
 const aiReviewText = fs.existsSync(AI_REVIEW) ? fs.readFileSync(AI_REVIEW, 'utf8') : '';
+// The code-reviewer dispatch: from the `Agent({` call up to its closing `})`.
+const dispatchText = (() => {
+  const start = aiReviewText.indexOf('Agent({');
+  if (start < 0) return '';
+  const end = aiReviewText.indexOf('\n})', start);
+  return aiReviewText.slice(start, end < 0 ? undefined : end + 3);
+})();
+// The "Apply Fixes from Layer 1" section of ai-review.md, up to the next heading.
+const applyFixesText = (() => {
+  const m = aiReviewText.match(/^## Apply Fixes from Layer 1\r?\n([\s\S]*?)(?=^## )/m);
+  return m ? m[1] : '';
+})();
 
 // Bullets that follow the first "do not check" line, up to the first non-bullet line.
 function exclusionBullets(text) {
@@ -259,7 +271,9 @@ test('code-reviewer.md reports only findings with a concrete case', () => {
 test('code-reviewer.md outputs a JSON array in the review-findings shape', () => {
   assert.ok(/JSON array/i.test(reviewerText), 'must name a JSON array as the output');
   assert.ok(reviewerText.includes('lib/schemas/review-findings.json'), 'must name the findings schema');
-  assert.ok(reviewerText.includes('source: code-reviewer'), 'must name source: code-reviewer');
+  assert.ok(reviewerText.includes('--source code-reviewer'), 'must name --source code-reviewer');
+  assert.ok(/findings tool adds `source`/i.test(reviewerText), 'must say the findings tool adds source');
+  assert.ok(!/reported with `source: code-reviewer`/.test(reviewerText), 'the agent does not write source itself');
   for (const field of ['file', 'line', 'claim', 'what', 'why', 'fix', 'ifSkipped', 'level']) {
     assert.ok(reviewerText.includes(`"${field}"`), `must name the "${field}" field`);
   }
@@ -299,22 +313,54 @@ test('code-reviewer.md excludes style and naming as Layer 0 work', () => {
 });
 
 test('code-reviewer.md exclusions equal the ai-review.md dispatch exclusions', () => {
+  assert.ok(dispatchText, 'ai-review.md must carry an Agent({ dispatch block');
   const agent = exclusionBullets(reviewerText);
-  const dispatch = exclusionBullets(aiReviewText);
-  assert.ok(dispatch.length > 0, 'ai-review.md dispatch must carry a "DO NOT check" bullet list');
-  assert.deepStrictEqual(agent, dispatch, 'exclusion lists must be the same items');
+  const dispatch = exclusionBullets(dispatchText);
+  assert.ok(dispatch.length > 0, 'ai-review.md dispatch must carry a "Do not check" bullet list');
+  assert.deepStrictEqual(
+    agent,
+    dispatch,
+    `exclusion lists must be the same items\n  agent:    ${JSON.stringify(agent)}\n  dispatch: ${JSON.stringify(dispatch)}`
+  );
 });
 
-test('code-reviewer.md output allows the retrieval context the dispatch asks for, then one JSON array last', () => {
+test('code-reviewer.md and the dispatch do not exclude security', () => {
+  for (const [name, text] of [['code-reviewer.md', reviewerText], ['ai-review.md dispatch', dispatchText]]) {
+    const bullets = exclusionBullets(text);
+    assert.ok(!bullets.some((b) => /security/.test(b)), `${name} must not exclude security: ${JSON.stringify(bullets)}`);
+  }
+});
+
+test('code-reviewer.md never drops a finding that has a concrete case', () => {
+  assert.ok(!/even with a concrete case/i.test(reviewerText), 'remove "even with a concrete case"');
+});
+
+const SINGLE_FENCE = /exactly one fenced `?json`? block in the whole reply,\s+containing the array,\s+and nothing after it/i;
+
+test('code-reviewer.md output allows the retrieval context the dispatch asks for, then one fenced JSON block last', () => {
   assert.ok(!/JSON array and nothing else/i.test(reviewerText), 'must not forbid the retrieval context the dispatch asks for');
   assert.ok(/retrieval context/i.test(reviewerText), 'must name the retrieval context block that comes first');
-  assert.ok(/last thing in (the|your) reply/i.test(reviewerText), 'must put the JSON array last in the reply');
-  assert.ok(/last thing in (the|your) reply/i.test(aiReviewText), 'dispatch must put the JSON array last in the reply');
+  assert.ok(SINGLE_FENCE.test(reviewerText), 'agent must require exactly one fenced json block with nothing after it');
+  assert.ok(SINGLE_FENCE.test(dispatchText), 'dispatch must require exactly one fenced json block with nothing after it');
+  assert.ok(/do not echo the example/i.test(reviewerText), 'agent must say not to echo the example');
+  assert.ok(/no `?json`? fences? in the retrieval[- ]context section/i.test(reviewerText), 'agent must forbid json fences in the retrieval context');
+});
+
+test('ai-review.md Apply Fixes parses the single json block from the reviewer reply', () => {
+  assert.ok(applyFixesText, 'ai-review.md must carry an "Apply Fixes from Layer 1" section');
+  assert.ok(/single (fenced )?`{0,3}json`{0,3} block/i.test(applyFixesText), 'must name the single json block');
+  assert.ok(/parse/i.test(applyFixesText), 'must say to parse it');
+});
+
+test('ai-review.md dispatch focus areas include Correctness', () => {
+  const m = dispatchText.match(/Focus areas:([\s\S]*?)\n\s*\n/);
+  assert.ok(m, 'dispatch must carry a Focus areas list');
+  assert.ok(/Correctness/.test(m[1]), 'dispatch focus areas must include Correctness');
 });
 
 test('ai-review.md dispatch asks for the review-findings JSON array', () => {
   assert.ok(/JSON array/i.test(aiReviewText), 'dispatch must ask for a JSON array');
-  assert.ok(aiReviewText.includes('source: code-reviewer'), 'dispatch must name source: code-reviewer');
+  assert.ok(dispatchText.includes('--source code-reviewer'), 'dispatch must name --source code-reviewer');
   assert.ok(!/- Concern: <file>:<line>/.test(aiReviewText), 'dispatch must drop the prose Pass/Concern/Issue format');
 });
 
