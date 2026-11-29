@@ -684,15 +684,23 @@ test('review cleanup layer requires a clean tree before each category and revert
 
 // --- every Agent dispatch names its model (#100 task-16) --------------------
 
-// An `Agent({` block runs from the line holding `Agent({` to the first later
-// line whose trimmed text starts with `})`. Prompt templates inside a block
-// never start a line with `})`, so a `})` mid-line (e.g. inside a template
-// string) does not end the block. An unterminated block runs to EOF.
+// An `Agent({` block opens on a line that starts (after optional whitespace)
+// with `Agent`, `(` and `{`, spaces allowed between them — a mid-line prose
+// mention is not a block. If the opening line also holds `})`, the block is
+// that one line. Otherwise it runs to the first later line whose trimmed text
+// starts with `})`. Prompt templates inside a block never start a line with
+// `})`, so a `})` mid-line (e.g. inside a template string) does not end the
+// block. An unterminated block runs to EOF.
+const AGENT_OPENER = /^\s*Agent\s*\(\s*\{/;
 function agentBlocks(content) {
   const lines = content.split('\n');
   const blocks = [];
   for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].includes('Agent({')) continue;
+    if (!AGENT_OPENER.test(lines[i])) continue;
+    if (lines[i].includes('})')) {
+      blocks.push({ line: i + 1, lines: [lines[i]] });
+      continue;
+    }
     let end = lines.length - 1;
     for (let j = i + 1; j < lines.length; j++) {
       if (/^\s*\}\)/.test(lines[j])) { end = j; break; }
@@ -706,7 +714,9 @@ function agentBlocks(content) {
 // Returns one { file, line } per Agent({ block without a `model:` line.
 function scanAgentModel(file) {
   return agentBlocks(fs.readFileSync(file, 'utf8'))
-    .filter((b) => !b.lines.some((l) => /^\s*model\s*:/.test(l)))
+    // The opening line may carry `model:` after `{` or `,` (one-liners);
+    // every later line must hold it at the line start.
+    .filter((b) => !b.lines.some((l, k) => (k === 0 ? /[{,]\s*model\s*:/ : /^\s*model\s*:/).test(l)))
     .map((b) => ({ file, line: b.line }));
 }
 
@@ -758,6 +768,11 @@ test('fixture one-line Agent({ ... }) without model is flagged; a later model: d
   assert.strictEqual(blocks.length, 1);
   assert.strictEqual(blocks[0].lines.length, 1, 'a one-liner ends on its own line');
   assert.deepStrictEqual(scanAgentModel(file).map((h) => h.line), [1]);
+});
+
+test('fixture one-line Agent({ model: ... }) passes', () => {
+  const file = fixture('Agent({ model: "haiku", prompt: `y` })\n');
+  assert.deepStrictEqual(scanAgentModel(file), []);
 });
 
 test('fixture spaced openers `Agent( {` and `Agent ({` are scanned', () => {
