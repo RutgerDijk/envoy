@@ -47,6 +47,8 @@ function makeTmpDir() {
 function git(cwd, args) {
   return execFileSync('git', ['-c', 'user.name=envoy-test', '-c', 'user.email=envoy-test@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
     cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    // Ignore the user's global and system git config (hooks, templates, signing).
+    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
   }).trim();
 }
 

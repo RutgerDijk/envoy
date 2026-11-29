@@ -13,8 +13,13 @@ Step 13 runs this check itself, after item 7 (Commit) and before item 8
   `buildAffectedCommand(affected, files)`. It runs once, not once per stack.
 - **Changed-file source:** the task's diff — `git diff --name-only
   <task-base-sha>..HEAD`, deleted files excluded.
-- **`<task-base-sha>`:** run `git rev-parse HEAD` before you dispatch the
-  task's implementer (Step 13 item 2) and keep the value for this task.
+- **`<task-base-sha>`:** the sha that `git rev-parse HEAD` printed
+  before you dispatched the task's implementer (Step 13 item 2). Keep
+  the value for this task.
+- **Parallel strategy:** `<task-base-sha>..HEAD` can include commits of
+  sibling tasks that landed during this task. The check then runs a
+  superset of the affected tests. That is safe (never fewer tests), but a
+  sibling's failing test can block this task until it is fixed.
 
 Run one command from the worktree root. Do not build the shell command
 yourself:
@@ -31,6 +36,12 @@ Act on the first line:
 | `## STATUS: ok` + `Affected check skipped: …` | No `affected:` command, or no changed files | Go to item 8, as today |
 | `## STATUS: fatal` | The command failed or timed out | Do NOT run `session-state.js task <id> done`. Send the command and its output tail to the implementer as a fix round, commit the fix, then run this check again with the same `<task-base-sha>` |
 | `## STATUS: degraded` | An `affected:` command exists, but Envoy could not run the check (no git, bad base sha) | This is NOT a pass. Surface the reason to the user before you mark the task done |
+
+The command runs in its own process group. On timeout, and when the
+command exits, Envoy kills the whole group, so test workers do not keep
+running as orphans (POSIX; on Windows only the shell is stopped). Output
+over 64 MB fails closed (`fatal`), never a pass on truncated output.
+Set `ENVOY_AFFECTED_TIMEOUT_MS` to change the 10-minute timeout.
 
 A project with no `affected:` line always gets `skipped`, so its tasks
 complete as before. A `WARNING:` line means `lib/test-commands.js`

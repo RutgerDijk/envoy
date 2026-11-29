@@ -47,7 +47,12 @@ function sandboxGit(sandbox, args) {
   const r = spawnSync('git', [
     '-c', 'user.name=envoy-eval', '-c', 'user.email=envoy-eval@example.invalid',
     '-c', 'commit.gpgsign=false', ...args,
-  ], { cwd: sandbox, encoding: 'utf8' });
+  ], {
+    cwd: sandbox,
+    encoding: 'utf8',
+    // Ignore the user's global and system git config (hooks, templates, signing).
+    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+  });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr || r.error}`);
 }
 
