@@ -324,7 +324,9 @@ again.
 in the Layer 1 result. The `issue` and `concern` findings stay without a
 verdict, which keeps the review status at `changes-required`.
 
-## Apply Fixes from Layer 1: resolve findings by tier
+## Apply Fixes from Layer 1
+
+Resolve the findings by tier.
 
 The findings come from `.envoy/review/findings.json`, not from the reviewer
 text. Each reviewer's single fenced json block was saved to a temp file in
