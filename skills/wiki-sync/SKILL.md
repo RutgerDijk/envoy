@@ -61,34 +61,25 @@ echo "Found $FILE_COUNT markdown files in docs/wiki/"
 # Get repo name (e.g., "owner/repo")
 REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 echo "Repository: $REPO"
-
-# Create wiki cache path
-WIKI_PATH=~/.cache/wiki-repos/$(echo $REPO | tr '/' '-').wiki
-echo "Wiki cache: $WIKI_PATH"
 ```
 
-### Step 3: Clone or Update Wiki Repository
+### Step 3: Clone the Wiki Fresh into a Temporary Directory
+
+Every run clones the wiki fresh, so there is no old clone to reset. Shell
+state does not carry between Bash calls: note the `WIKI_PATH` this step
+prints and set `WIKI_PATH=<that path>` at the top of each later step.
 
 ```bash
-# Create cache directory
-mkdir -p ~/.cache/wiki-repos
+WIKI_PATH=$(mktemp -d)
+echo "Wiki clone: $WIKI_PATH"
 
-if [ -d "$WIKI_PATH" ]; then
-  echo "Updating existing wiki clone..."
-  cd "$WIKI_PATH"
-  git fetch origin
-  git reset --hard origin/master 2>/dev/null || git reset --hard origin/main
+if git clone --depth 1 "git@github.com:${REPO}.wiki.git" "$WIKI_PATH" 2>/dev/null; then
+  echo "Cloned wiki repository."
 else
-  echo "Cloning wiki repository..."
-  git clone "git@github.com:${REPO}.wiki.git" "$WIKI_PATH" 2>/dev/null
-
-  if [ $? -ne 0 ]; then
-    echo "Wiki doesn't exist yet. Creating..."
-    mkdir -p "$WIKI_PATH"
-    cd "$WIKI_PATH"
-    git init
-    git remote add origin "git@github.com:${REPO}.wiki.git"
-  fi
+  echo "Wiki doesn't exist yet. Creating..."
+  cd "$WIKI_PATH"
+  git init
+  git remote add origin "git@github.com:${REPO}.wiki.git"
 fi
 ```
 

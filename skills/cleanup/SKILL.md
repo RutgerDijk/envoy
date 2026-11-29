@@ -155,6 +155,16 @@ ENVOY_OVERRIDE=1 git worktree remove --force "$WORKTREE_PATH"
 git branch -d "$BRANCH"
 ```
 
+**If `git branch -d` fails** (a squash or rebase merge leaves the branch "not fully merged" to git), check whether GitHub merged its PR:
+```bash
+gh pr view "$BRANCH" --json state -q .state
+```
+- **`MERGED`:** the work is on main, so force the delete. The git guard blocks a forced branch delete; the inline override is used only because GitHub reports the PR merged, and its override record is the audit line:
+```bash
+ENVOY_OVERRIDE=1 git branch -D "$BRANCH"
+```
+- **Any other output** (`OPEN`, `CLOSED`, no PR, an error): **STOP.** Do not delete the branch. Ask the user through `AskUserQuestion` what to do, and report the `git branch -d` error.
+
 **Remote branch (if not auto-deleted by GitHub):**
 ```bash
 git push origin --delete "$BRANCH"
@@ -256,7 +266,7 @@ Changes:
 
 Options:
 1. Commit and push (then re-run cleanup)
-2. Discard changes (git checkout .)
+2. Discard changes to the listed files (git checkout -- "<files>")
 3. Force remove (loses changes)
 
 Choice?
@@ -271,8 +281,11 @@ This might happen if:
 - Branch has unmerged commits
 - Branch is protected
 
-To force delete: git branch -D <branch>
+PR state (gh pr view): <state>
+The branch is kept. What should happen to it?
 ```
+
+A force delete happens only through the `MERGED` check in Step 7; otherwise ask the user.
 
 ## Arguments
 

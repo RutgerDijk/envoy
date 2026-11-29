@@ -49,6 +49,7 @@ Agent({
   Then read each changed file in full to understand context.
 
   Remove the categories below IN ORDER. Edit files directly.
+  Before each category, record the dirty-file list (see Error Handling).
   Run tests after each category. Commit after each category.
 
   IMPORTANT:
@@ -169,8 +170,22 @@ git commit -m "refactor: remove dead code and unused imports"
 
 ## Error Handling for Cleanup
 
-If tests fail after any cleanup category: **revert that category's changes** and continue with the next category. Do not leave broken code.
+If tests fail after any cleanup category: **revert that category's changes** and continue with the next category. Do not leave broken code. Revert only the files that category changed, never the whole tree (the git guard blocks a whole-tree checkout).
+
+Before each category runs, record the files that are already dirty:
 
 ```bash
-git checkout -- .   # revert failed category
+git status --porcelain > "${TMPDIR:-/tmp}/cleanup-before.txt"
 ```
+
+When the category's tests fail, compare against that list. Revert each tracked file the category changed by name, and remove each new file it created by explicit path with `rm --`, never by cleaning the whole tree:
+
+```bash
+git status --porcelain > "${TMPDIR:-/tmp}/cleanup-after.txt"
+# Lines in "after" but not in "before" are this category's files.
+grep -vxF -f "${TMPDIR:-/tmp}/cleanup-before.txt" "${TMPDIR:-/tmp}/cleanup-after.txt"
+git checkout -- "<modified-file>" "<modified-file>"   # tracked files the category changed
+rm -- "<new-file>"                                     # untracked (??) files the category created
+```
+
+If a file was already dirty before the category ran and the category changed it again, do not revert it: stop and report the file instead of losing the earlier change.
