@@ -252,7 +252,8 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/Migrations/**`
 - `**/appsettings*.json`
 - `**/web.config`
-- `**/*Upload*.cs`
+- `**/*.csproj`
+- `**/Directory.Packages.props`
 
 ## Resources
 

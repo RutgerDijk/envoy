@@ -274,8 +274,11 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/api/client.*`
 - `**/apiClient.*`
 - `**/httpClient.*`
-- `**/*Upload*.tsx`
 - `**/vite.config.*`
+- `**/package.json`
+- `**/package-lock.json`
+- `**/pnpm-lock.yaml`
+- `**/yarn.lock`
 
 ## Resources
 

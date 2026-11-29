@@ -269,7 +269,10 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/migrations/**`
 - `**/config/*auth*`
 - `**/env.ts`
-- `**/*upload*.ts`
+- `**/package.json`
+- `**/package-lock.json`
+- `**/pnpm-lock.yaml`
+- `**/yarn.lock`
 
 ## Resources
 
