@@ -220,7 +220,19 @@ test('parseStatus extracts status from preflight stdout', () => {
 
 section('Known scenario files exist');
 
-const rigidSkills = ['review', 'pickup', 'finalize', 'fix-ci', 'coderabbit-pr-review', 'wiki-sync'];
+// Every contract-backed rigid skill (preflight.js + contract.json) has scenarios.
+const rigidSkills = fs.readdirSync(path.join(__dirname, '..', '..', 'skills'))
+  .filter((d) => ['preflight.js', 'contract.json'].every((f) => fs.existsSync(path.join(__dirname, '..', '..', 'skills', d, f))));
+
+test('contract-backed skill list includes brainstorm, cleanup and doctor', () => {
+  for (const s of ['brainstorm', 'cleanup', 'doctor']) assert.ok(rigidSkills.includes(s), s);
+});
+
+test('a full run (no --skill) covers every skill that has a scenarios file', () => {
+  const withScenarios = fs.readdirSync(__dirname)
+    .filter((d) => fs.existsSync(path.join(__dirname, d, 'scenarios.json'))).sort();
+  assert.deepStrictEqual([...harness.defaultSkills()].sort(), withScenarios);
+});
 for (const skill of rigidSkills) {
   test(`scenarios file exists for ${skill}`, () => {
     const p = path.join(__dirname, skill, 'scenarios.json');
