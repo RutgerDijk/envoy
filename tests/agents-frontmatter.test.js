@@ -305,6 +305,13 @@ test('code-reviewer.md exclusions equal the ai-review.md dispatch exclusions', (
   assert.deepStrictEqual(agent, dispatch, 'exclusion lists must be the same items');
 });
 
+test('code-reviewer.md output allows the retrieval context the dispatch asks for, then one JSON array last', () => {
+  assert.ok(!/JSON array and nothing else/i.test(reviewerText), 'must not forbid the retrieval context the dispatch asks for');
+  assert.ok(/retrieval context/i.test(reviewerText), 'must name the retrieval context block that comes first');
+  assert.ok(/last thing in (the|your) reply/i.test(reviewerText), 'must put the JSON array last in the reply');
+  assert.ok(/last thing in (the|your) reply/i.test(aiReviewText), 'dispatch must put the JSON array last in the reply');
+});
+
 test('ai-review.md dispatch asks for the review-findings JSON array', () => {
   assert.ok(/JSON array/i.test(aiReviewText), 'dispatch must ask for a JSON array');
   assert.ok(aiReviewText.includes('source: code-reviewer'), 'dispatch must name source: code-reviewer');
