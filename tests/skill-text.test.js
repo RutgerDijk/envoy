@@ -745,6 +745,46 @@ test('fixture with several blocks flags only the one without model:', () => {
   assert.deepStrictEqual(hits.map((h) => h.line), [4]);
 });
 
+test('fixture prose mentioning `Agent({` mid-line is not a block', () => {
+  const file = fixture('Each `Agent({` call below names its model.\n\nAgent({\n  prompt: `x`\n})\n');
+  const blocks = agentBlocks(fs.readFileSync(file, 'utf8'));
+  assert.deepStrictEqual(blocks.map((b) => b.line), [3]);
+  assert.deepStrictEqual(scanAgentModel(file).map((h) => h.line), [3]);
+});
+
+test('fixture one-line Agent({ ... }) without model is flagged; a later model: does not satisfy it', () => {
+  const file = fixture('Agent({ description: "x", prompt: `y` })\n\nmodel: "opus"\n');
+  const blocks = agentBlocks(fs.readFileSync(file, 'utf8'));
+  assert.strictEqual(blocks.length, 1);
+  assert.strictEqual(blocks[0].lines.length, 1, 'a one-liner ends on its own line');
+  assert.deepStrictEqual(scanAgentModel(file).map((h) => h.line), [1]);
+});
+
+test('fixture spaced openers `Agent( {` and `Agent ({` are scanned', () => {
+  const file = fixture('Agent( {\n  prompt: `x`\n})\n  Agent ({\n  prompt: `y`\n})\n');
+  assert.deepStrictEqual(scanAgentModel(file).map((h) => h.line), [1, 4]);
+});
+
+test('pickup allowed-tools lists Agent, SendMessage and AskUserQuestion', () => {
+  const lines = frontmatterLines(read('skills/pickup/SKILL.md')) || [];
+  const tools = [];
+  let inList = false;
+  for (const l of lines) {
+    if (/^allowed-tools:/.test(l)) { inList = true; continue; }
+    if (inList && /^\s+-\s+/.test(l)) tools.push(l.replace(/^\s+-\s+/, '').trim());
+    else if (inList && /^\S/.test(l)) inList = false;
+  }
+  for (const t of ['Agent', 'SendMessage', 'AskUserQuestion']) {
+    assert.ok(tools.includes(t), `pickup allowed-tools must list ${t} (has: ${tools.join(', ')})`);
+  }
+});
+
+test('pickup tdd.md defines a round as one fix plus the re-review of the open findings', () => {
+  const s = read('skills/pickup/steps/tdd.md').replace(/\s+/g, ' ');
+  assert.ok(/a round is one fix by the implementer plus the re-review of the findings still open/i.test(s),
+    'tdd.md must define what one round is');
+});
+
 test('every Agent({ block in skills/ carries a model: line', () => {
   const files = listMarkdown(path.join(REPO_ROOT, 'skills'));
   const hits = files.flatMap((f) => scanAgentModel(f));
