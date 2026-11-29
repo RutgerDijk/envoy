@@ -37,9 +37,10 @@ A profile may declare the commands skills use to run tests, read by `lib/test-co
 
 filtered: dotnet test --filter "FullyQualifiedName~{{test}}"
 full: dotnet test
+affected: scripts/test-affected.sh
 ```
 
-`filtered:` runs one named test and must contain the literal `{{test}}` placeholder; `full:` runs the whole suite. A project's root `CLAUDE.md` may declare the same `## Test Command` section, which overrides the stack default (e.g. to add `--no-build`). A valid override replaces all detected stack defaults at once — it is not merged per line. Templates containing shell metacharacters (`;`, `&&`, `||`, `|`, `$(`, backticks, newline) outside the placeholder are rejected and reported as warnings — never executed. One unsafe line (`filtered:` or `full:`) drops both lines; an unsafe override falls back to the stack-profile commands.
+`filtered:` runs one named test and must contain the literal `{{test}}` placeholder; `full:` runs the whole suite; `affected:` runs the tests affected by a set of changed files. `affected:` takes no placeholder: Envoy appends each changed path as its own single-quoted argument (`scripts/test-affected.sh 'lib/a.js' 'tests/b c.js'`), and with no changed paths there is nothing to run. Envoy decides when to check; the project decides what to run. Any line may be omitted; a section with only `affected:` is valid. A project's root `CLAUDE.md` may declare the same `## Test Command` section, which overrides the stack default (e.g. to add `--no-build`). A valid override replaces all detected stack defaults at once — it is not merged per line. Templates containing shell metacharacters (`;`, `&&`, `||`, `|`, `$(`, backticks, newline) outside the placeholder are rejected and reported as warnings — never executed. One unsafe line (`filtered:`, `full:` or `affected:`) drops all lines of that source; an unsafe override falls back to the stack-profile commands.
 
 ## Selective Loading
 
