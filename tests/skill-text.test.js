@@ -492,9 +492,8 @@ test('cleanup resolves MAIN_REPO from git worktree list --porcelain, no awk', ()
 // code block in skills/ and agents/ is fed to the guard's own matcher; a hit
 // fails unless that segment carries the inline `ENVOY_OVERRIDE=1` prefix (the
 // override record is then the audit line). Prose outside fences is not
-// scanned. Known blind spot (tokenizer): a `<placeholder>` reads as a
-// redirect, so the words after it are dropped (`git checkout <x> .` is
-// missed); write placeholders as quoted words (`"$BRANCH"`, `"<branch>"`).
+// scanned. A `<placeholder>` is turned into a plain word first, since the
+// tokenizer would read it as a redirect and drop the words after it.
 
 const { findAllDestructive } = require('../hooks/git-guard');
 
@@ -518,18 +517,24 @@ function fencedBlocks(content) {
     }
     open.lines.push(text);
   });
+  // An unterminated fence runs to EOF; scan it too.
+  if (open) blocks.push({ startLine: open.startLine, lines: open.lines });
   return blocks;
 }
+
+// `<placeholder>` would read as a redirect and swallow the words after it;
+// make it a plain word so `git checkout <x> .` is still seen.
+const PLACEHOLDER = /<[A-Za-z][\w-]*>/g;
 
 // Returns one { file, line, segment, rule } per destructive git segment in a
 // fenced block that has no inline ENVOY_OVERRIDE=1 prefix.
 function scanDestructive(file) {
   const hits = [];
   for (const block of fencedBlocks(fs.readFileSync(file, 'utf8'))) {
-    for (const m of findAllDestructive(block.lines.join('\n'))) {
+    for (const m of findAllDestructive(block.lines.join('\n').replace(PLACEHOLDER, 'X'))) {
       if (m.inlineOverride) continue;
       const words = m.segment.split(' ');
-      const idx = block.lines.findIndex((l) => words.every((w) => l.includes(w)));
+      const idx = block.lines.findIndex((l) => words.every((w) => l.replace(PLACEHOLDER, 'X').includes(w)));
       hits.push({ file, line: block.startLine + Math.max(idx, 0), segment: m.segment, rule: m.rule });
     }
   }

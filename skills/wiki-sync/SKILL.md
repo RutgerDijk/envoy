@@ -57,19 +57,26 @@ echo "Found $FILE_COUNT markdown files in docs/wiki/"
 
 ### Step 2: Get Repository Info
 
+Shell state does not carry between Bash calls. Each later step starts by
+setting the values this step and Step 3 print, and stops if one is empty.
+
 ```bash
-# Get repo name (e.g., "owner/repo")
+# Get repo name (e.g., "owner/repo") and the project root (where docs/wiki is)
 REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+PROJECT_ROOT=$(git rev-parse --show-toplevel)
 echo "Repository: $REPO"
+echo "Project root: $PROJECT_ROOT"
 ```
 
 ### Step 3: Clone the Wiki Fresh into a Temporary Directory
 
-Every run clones the wiki fresh, so there is no old clone to reset. Shell
-state does not carry between Bash calls: note the `WIKI_PATH` this step
-prints and set `WIKI_PATH=<that path>` at the top of each later step.
+Every run clones the wiki fresh, so there is no old clone to reset. Note
+the `WIKI_PATH` this step prints; Steps 4–7 set it from that value.
 
 ```bash
+REPO="<repo printed by Step 2>"
+: "${REPO:?set REPO to the value Step 2 printed}"
+
 WIKI_PATH=$(mktemp -d)
 echo "Wiki clone: $WIKI_PATH"
 
@@ -77,7 +84,7 @@ if git clone --depth 1 "git@github.com:${REPO}.wiki.git" "$WIKI_PATH" 2>/dev/nul
   echo "Cloned wiki repository."
 else
   echo "Wiki doesn't exist yet. Creating..."
-  cd "$WIKI_PATH"
+  cd "$WIKI_PATH" || exit 1
   git init
   git remote add origin "git@github.com:${REPO}.wiki.git"
 fi
@@ -86,7 +93,9 @@ fi
 ### Step 4: Check for Divergence
 
 ```bash
-cd "$WIKI_PATH"
+WIKI_PATH="<path printed by Step 3>"
+: "${WIKI_PATH:?set WIKI_PATH to the path Step 3 printed}"
+cd "$WIKI_PATH" || exit 1
 
 # Get current wiki state
 git status
@@ -118,11 +127,13 @@ Choice?
 ### Step 5: Copy Documentation
 
 ```bash
-# Get project root (where docs/wiki is)
-PROJECT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+WIKI_PATH="<path printed by Step 3>"
+PROJECT_ROOT="<project root printed by Step 2>"
+: "${WIKI_PATH:?set WIKI_PATH to the path Step 3 printed}"
+: "${PROJECT_ROOT:?set PROJECT_ROOT to the value Step 2 printed}"
+cd "$WIKI_PATH" || exit 1
 
 # Copy files from docs/wiki to wiki repo
-cd "$WIKI_PATH"
 cp -r "${PROJECT_ROOT}/docs/wiki/"* .
 
 # Show what changed
@@ -132,7 +143,19 @@ git status
 ### Step 6: Commit and Push
 
 ```bash
-cd "$WIKI_PATH"
+WIKI_PATH="<path printed by Step 3>"
+PROJECT_ROOT="<project root printed by Step 2>"
+REPO="<repo printed by Step 2>"
+: "${WIKI_PATH:?set WIKI_PATH to the path Step 3 printed}"
+: "${PROJECT_ROOT:?set PROJECT_ROOT to the value Step 2 printed}"
+: "${REPO:?set REPO to the value Step 2 printed}"
+cd "$WIKI_PATH" || exit 1
+
+# Stop unless this is the wiki clone, never the project repo
+case "$(git remote get-url origin 2>/dev/null)" in
+  *.wiki.git) ;;
+  *) echo "Not in the wiki clone ($PWD); stopping."; exit 1 ;;
+esac
 
 # Stage all changes
 git add -A
@@ -145,8 +168,8 @@ else
   git commit -m "docs: sync from main repo
 
 Synced from: ${REPO}
-Branch: $(cd ${PROJECT_ROOT} && git branch --show-current)
-Commit: $(cd ${PROJECT_ROOT} && git rev-parse --short HEAD)"
+Branch: $(git -C "$PROJECT_ROOT" branch --show-current)
+Commit: $(git -C "$PROJECT_ROOT" rev-parse --short HEAD)"
 
   # Push
   git push origin master 2>/dev/null || git push origin main 2>/dev/null || {
@@ -158,7 +181,27 @@ Commit: $(cd ${PROJECT_ROOT} && git rev-parse --short HEAD)"
 fi
 ```
 
-### Step 7: Report
+### Step 7: Remove the Temporary Clone
+
+Run this after Step 6, whether or not there was anything to push. It
+deletes only a non-empty path under the system temp dir.
+
+```bash
+WIKI_PATH="<path printed by Step 3>"
+: "${WIKI_PATH:?set WIKI_PATH to the path Step 3 printed}"
+TMP_ROOT="${TMPDIR:-/tmp}"
+TMP_ROOT="${TMP_ROOT%/}"
+case "$WIKI_PATH" in
+  *..*)
+    echo "Not removing '$WIKI_PATH': path holds '..'." ;;
+  "$TMP_ROOT"/?*)
+    [ -n "$WIKI_PATH" ] && rm -rf -- "$WIKI_PATH" ;;
+  *)
+    echo "Not removing '$WIKI_PATH': not under $TMP_ROOT." ;;
+esac
+```
+
+### Step 8: Report
 
 ```
 **Wiki Sync Complete**
