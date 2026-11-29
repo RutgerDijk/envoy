@@ -155,10 +155,11 @@ test('finalize SKILL.md frontmatter does not use context: fork (background waits
   assert.ok(!/^context:\s*fork/m.test(fm), 'finalize must not fork: a forked skill is not reliably re-invoked when its run_in_background call exits');
 });
 
-test('CLAUDE.md mentions context: fork only for review and says why finalize does not fork', () => {
+test('CLAUDE.md context: fork bullet says why review and finalize do not fork', () => {
   const claude = fs.readFileSync(path.join(REPO_ROOT, 'CLAUDE.md'), 'utf8');
   const line = claude.split('\n').find((l) => l.includes('`context: fork`')) || '';
-  assert.ok(/\(review\)/.test(line), 'context: fork bullet must list only review');
+  assert.ok(!/\(review\)/.test(line), 'review is no longer the fork example (#100 task-14)');
+  assert.ok(/review does not fork/i.test(line) && /AskUserQuestion|asks the user/i.test(line), 'must say review does not fork because Layer 1 asks the user');
   assert.ok(/finalize/i.test(line) && /background/i.test(line) && /main session/i.test(line), 'must explain finalize waits via background Bash and needs the main session');
 });
 

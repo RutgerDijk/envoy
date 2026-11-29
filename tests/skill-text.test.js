@@ -1049,12 +1049,44 @@ test('review SKILL.md computes findingsStatus even when Layer 1 is skipped, neve
   assert.ok(!/findingsStatus\s*=\s*['"]/.test(t), 'findingsStatus is never assigned a literal');
 });
 
-test('review ai-review.md scopes the 0.5 re-run to every Layer 1 fix commit, not HEAD~1', () => {
+test('review ai-review.md scopes the 0.5 re-run to every Layer 1 fix commit through a persisted base, not HEAD~1', () => {
   const s = read(AI_REVIEW_REL);
-  assert.ok(/L1_BASE=\$\(git rev-parse HEAD\)/.test(L1_RESOLVE()), 'Apply Fixes records L1_BASE before the first fix');
+  assert.ok(/git rev-parse HEAD > \.envoy\/review\/l1-base/.test(L1_RESOLVE()), 'Apply Fixes writes the pre-fix commit to .envoy/review/l1-base');
   const rerun = aiReviewSection(/^## If Layer 1 Produced Fixes: Re-run Layer 0\.5.*$/m, /^## /m);
-  assert.ok(/git diff --name-only "?<?L1_BASE>?"?\.\.HEAD|git diff --name-only <L1_BASE>\.\.HEAD/.test(rerun), 'the 0.5 re-run diffs from L1_BASE');
+  assert.ok(rerun.includes('git diff --name-only "$(cat .envoy/review/l1-base)"..HEAD'), 'the 0.5 re-run diffs from the persisted .envoy/review/l1-base');
   assert.ok(!/HEAD~1/.test(s), 'no HEAD~1 scope left in ai-review.md');
+  assert.ok(!/L1_BASE=/.test(s), 'no shell variable that would not survive between Bash calls');
+});
+
+test('review SKILL.md frontmatter does not fork (Layer 1 asks the user)', () => {
+  const lines = frontmatterLines(read('skills/review/SKILL.md')) || [];
+  assert.ok(lines.length > 0, 'review SKILL.md must have frontmatter');
+  assert.ok(!lines.some((l) => /^context:\s*fork\b/.test(l)), 'review must not set context: fork');
+});
+
+test('review SKILL.md parses findingsStatus and findingsCounts from one status output and stops on an unknown word', () => {
+  const t = reviewHandoffSection();
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/findingsStatus/.test(t) && /first line/i.test(flat), 'findingsStatus is the first line of the output');
+  assert.ok(t.includes('/^(\\w+): (\\d+)$/'), 'findingsCounts parse the "name: N" lines with /^(\\w+): (\\d+)$/');
+  assert.ok(/stop/i.test(flat) && /not `?approved`? or `?changes-required`?/i.test(flat), 'stops when the first word is not approved or changes-required');
+  assert.ok(/one `?\$FINDINGS_CLI status \.`? output|same output|one output/i.test(flat), 'both come from one status output');
+});
+
+test('review SKILL.md defines layer1Ran and layer1Committed and runs init only when Layer 1 did not run', () => {
+  const t = reviewHandoffSection();
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/`layer1Ran`/.test(t) && /`layer1Committed`/.test(t), 'layer1Ran and layer1Committed are defined in the prose');
+  assert.ok(/l1-base/.test(t), 'layer1Committed is read from the persisted .envoy/review/l1-base');
+  assert.ok(/only when `?layer1Ran`? is `?false`?/i.test(flat), 'init runs only when layer1Ran is false');
+  assert.ok(/never (run `?init`? )?after Layer 1 ran/i.test(flat), 'never init after Layer 1 ran (it would drop its findings)');
+});
+
+test('review ai-review.md waiver reason is the user\'s own answer text, never agent-written', () => {
+  const t = L1_RESOLVE();
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/\$FINDINGS_CLI waive \. <id> "<the user's answer text>"/.test(t), 'waive passes the user answer text, quoted');
+  assert.ok(/user's own (answer|words)/i.test(flat) && /never (agent-written|written by the agent)/i.test(flat), 'the reason is the user\'s own answer, never agent-written');
 });
 
 test('review SKILL.md Layer 1 report row and handoff findings count come from the status counts', () => {
