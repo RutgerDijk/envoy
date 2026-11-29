@@ -364,6 +364,13 @@ the user for it in the same question when the refuter gave none. The
 finding is then resolved by the rules below, like every other confirmed
 finding.
 
+Before the first fix commit, note the commit Layer 1 fixes start from; the
+0.5 re-run below diffs from it:
+
+```bash
+L1_BASE=$(git rev-parse HEAD)
+```
+
 **2. Confirmed `floor` — fix it, no question.** A confirmed `floor` finding
 is always fixed. Do not ask the user and do not offer a waiver
 (`$FINDINGS_CLI waive` refuses a floor finding). Fix it, commit, and record
@@ -420,8 +427,9 @@ a finding is still open; name it in the Layer 1 result.
 When Layer 1 fixes introduce new code, re-run cleanup but **scoped to files changed by Layer 1 fixes only**. Same five categories, same order, same test-after-each rule. This prevents review fixes from introducing new slop.
 
 ```bash
-# Get files changed by Layer 1 fixes
-L1_FILES=$(git diff --name-only HEAD~1)
+# Get files changed by all Layer 1 fix commits (<L1_BASE> is the SHA noted
+# before the first fix; shell variables do not carry over between calls)
+L1_FILES=$(git diff --name-only <L1_BASE>..HEAD)
 ```
 
 Run the cleanup agent again with the diff scoped to these files. Commit messages use the same pattern but this pass appears as "0.5 re-run" in the report.

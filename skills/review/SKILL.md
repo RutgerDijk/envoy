@@ -217,8 +217,9 @@ Write `.envoy/review/handoff-to-finalize.json` conforming to `lib/schemas/handof
 original pass (see `layers/ai-review.md`). It is `'passed'`,
 `'failed'`, or `'skipped'` (no test command resolved for this repo — carry
 the reason in that layer entry's `note`). `allLayersPassed` is computed,
-not assumed: it is `false` whenever any layer — including the tests layer —
-reports `'failed'`. A `'skipped'` tests-layer status does NOT by itself
+not assumed: it is `false` whenever any layer other than Layer 1 — including
+the tests layer — reports `'failed'`. Layer 1 is left out of this gate: its
+verdict reaches `reviewStatus` through `findingsStatus` below. A `'skipped'` tests-layer status does NOT by itself
 make `allLayersPassed` false (visibly reported, not silently green, but not
 a blocker either — there's nothing to run).
 
@@ -244,6 +245,17 @@ the handoff's Layer 1 entry both come from this same command's output:
 `findings` is the total of the counts, `waived` and `rejected` are those
 counts. Never type `approved` yourself.
 
+When Layer 1 did not run (Trivial tier or `--quick`), start an empty pass
+first, then read the status the same way, so the value is still computed:
+
+```bash
+$FINDINGS_CLI init . --issue <issue> --branch <branch>
+$FINDINGS_CLI status .
+```
+
+`init` carries only rejected and waived findings forward, so this prints
+`approved` with those counts; the Layer 1 entry is then `'skipped'`.
+
 Every layer's status is a **named variable set by that layer when it ran**
 — `'passed'`, `'fixed'`, `'skipped'`, or `'failed'` (the enum the schema
 allows). Both the gate and the `layers[]` array below read those same
@@ -254,10 +266,11 @@ decision. A layer that did not run for this tier is `'skipped'`.
 // Set by each layer as it completes — never hardcode a status here.
 const lintStatus     = /* Layer 0    */ 'passed';
 const cleanupStatus  = /* Layer 0.5  */ 'fixed';
-// Layer 1: from `$FINDINGS_CLI status .` (see above). changes-required →
+// Layer 1: findingsStatus / findingsCounts from `$FINDINGS_CLI status .`
+// (see above; after init when Layer 1 did not run). changes-required →
 // 'failed'; approved → 'fixed' when Layer 1 committed fixes, else 'passed'.
-// Skipped for this tier → 'skipped' and findingsStatus = 'approved' (no findings file).
-const aiReviewStatus = findingsStatus === 'changes-required' ? 'failed'
+const aiReviewStatus = !layer1Ran ? 'skipped'
+  : findingsStatus === 'changes-required' ? 'failed'
   : layer1Committed ? 'fixed' : 'passed';
 const reviewCount = Object.values(findingsCounts).reduce((a, b) => a + b, 0);
 const visualStatus   = /* Layer 2    */ 'skipped';
@@ -271,7 +284,8 @@ const testsLayerEntry =
     ? { name: 'tests', status: 'skipped', findings: 0, note: 'skipped — no test command resolved' }
     : { name: 'tests', status: testsLayerStatus, findings: 0 };
 
-const allLayersPassed = ![lintStatus, cleanupStatus, testsLayerEntry.status, aiReviewStatus, visualStatus, docsStatus]
+// Every layer except Layer 1, which decides through findingsStatus.
+const allLayersPassed = ![lintStatus, cleanupStatus, testsLayerEntry.status, visualStatus, docsStatus]
   .includes('failed');
 
 const handoff = {
