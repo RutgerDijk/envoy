@@ -192,10 +192,78 @@ test('visual-review 1a one-liner loads lib/dev-server.js from a consumer cwd', (
 
 // --- frontmatter quoting, size and layout (#100 task-4) ---------------------
 
-// Stubs — replaced by the real scanners in the implementation commit.
-function scanFrontmatterQuoting(_file) { return []; }
-function checkSkillSize(_file) { return null; }
-function checkSkillLayout(_skillDir) { return []; }
+// Claude Code re-attaches a SKILL.md after compaction only up to this size.
+const SKILL_MAX_BYTES = 20000;
+// A plain YAML scalar must not start with an indicator character.
+const YAML_INDICATOR_START = /^[[{*&!|>%@`]/;
+// `|`, `>-`, `|+2` … open a block scalar; the value lives on the next lines.
+const BLOCK_SCALAR_HEADER = /^[|>][+-]?[0-9]?[+-]?\s*$/;
+
+function frontmatterLines(content) {
+  const m = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  return m ? m[1].split(/\r?\n/) : [];
+}
+
+// Returns one { file, line, key, value } per top-level frontmatter value
+// that YAML would misparse unquoted: it holds `: ` or opens with an
+// indicator. No YAML library is available, so this works line by line and
+// skips list items, indented block-scalar text and quoted values.
+function scanFrontmatterQuoting(file) {
+  const hits = [];
+  frontmatterLines(fs.readFileSync(file, 'utf8')).forEach((text, i) => {
+    const kv = text.match(/^([A-Za-z0-9_-]+):[ \t]+(\S.*)$/);
+    if (!kv) return;
+    const [, key, raw] = kv;
+    const value = raw.trim();
+    if (/^["']/.test(value) || BLOCK_SCALAR_HEADER.test(value)) return;
+    if (value.includes(': ') || YAML_INDICATOR_START.test(value)) {
+      hits.push({ file, line: i + 2, key, value });
+    }
+  });
+  return hits;
+}
+
+function checkSkillSize(file) {
+  const size = fs.statSync(file).size;
+  return size > SKILL_MAX_BYTES ? { file, size } : null;
+}
+
+// steps/x.md and layers/x.md resolve against the skill folder wherever they
+// appear. preflight.js and write-tasks.js count as references only when the
+// path is anchored to the folder (${CLAUDE_SKILL_DIR}/ or skills/<name>/);
+// a bare name is prose about another skill's script.
+const STEP_REF = /\b(?:steps|layers)\/[A-Za-z0-9_.-]+\.md\b/g;
+const SCRIPT_REF = /(?:\$\{CLAUDE_SKILL_DIR\}|skills\/([a-z0-9-]+))\/(preflight\.js|write-tasks\.js)\b/g;
+
+function checkSkillLayout(skillDir) {
+  const problems = [];
+  const folder = path.basename(skillDir);
+  const skillFile = path.join(skillDir, 'SKILL.md');
+  const rel = (p) => path.relative(path.dirname(skillDir), p);
+  if (!fs.existsSync(skillFile)) return [`${rel(skillFile)}: missing`];
+  const content = fs.readFileSync(skillFile, 'utf8');
+
+  const nameLine = frontmatterLines(content).find((l) => /^name:/.test(l)) || '';
+  const name = nameLine.replace(/^name:\s*/, '').trim().replace(/^(['"])(.*)\1$/, '$2');
+  if (name !== folder) problems.push(`${rel(skillFile)}: frontmatter name "${name}" does not equal folder "${folder}"`);
+
+  const refs = new Set(content.match(STEP_REF) || []);
+  for (const m of content.matchAll(SCRIPT_REF)) {
+    if (!m[1] || m[1] === folder) refs.add(m[2]);
+  }
+  for (const ref of [...refs].sort()) {
+    if (!fs.existsSync(path.join(skillDir, ref))) problems.push(`${rel(skillFile)}: mentions missing ${ref}`);
+  }
+
+  for (const sub of ['steps', 'layers']) {
+    let entries = [];
+    try { entries = fs.readdirSync(path.join(skillDir, sub)); } catch (_err) { continue; }
+    for (const f of entries.filter((e) => e.endsWith('.md')).sort()) {
+      if (!refs.has(`${sub}/${f}`)) problems.push(`${rel(path.join(skillDir, sub, f))}: orphan — SKILL.md never mentions ${sub}/${f}`);
+    }
+  }
+  return problems;
+}
 
 // Creates <tmp>/<name>/ holding the given { relPath: content } files.
 function skillFixture(name, files) {
