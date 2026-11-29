@@ -273,6 +273,115 @@ test('a shell payload in baseSha never reaches a shell (stack detection skipped)
   assert.ok(!fs.existsSync(marker), 'baseSha was interpolated into a shell command');
 });
 
+// --- ### Complexity section (#100 task-2) ------------------------------------
+//
+// Preflight prints FILE_COUNT, LINE_COUNT and TIER for baseSha..headSha so
+// SKILL.md step 3 needs no shell arithmetic. Rules (unchanged from step 3):
+// FILE_COUNT = every changed file (deleted ones included), LINE_COUNT = added
+// lines only (numstat column 1; binary files add 0).
+//   Trivial: <5 files AND <50 lines; Small: <10 AND <200;
+//   Medium: <20 AND <500; Large: everything else.
+
+function complexity(out) {
+  const m = out.match(/### Complexity\n([\s\S]*?)(?=\n### |\nNext:|\nGive the |\nFill |$)/);
+  if (!m) return null;
+  const s = m[1];
+  const num = (k) => { const x = s.match(new RegExp(`^${k}: (\\d+)$`, 'm')); return x ? Number(x[1]) : null; };
+  const tier = (s.match(/^TIER: (\w+)$/m) || [])[1] || null;
+  return { text: s, files: num('FILE_COUNT'), lines: num('LINE_COUNT'), tier };
+}
+
+function lines(n) { return Array.from({ length: n }, (_, i) => `l${i}`).join('\n') + '\n'; }
+
+// Build a repo with `files` new files holding `perFile` lines each in one commit.
+function complexityRepo({ files, perFile, extra }) {
+  const dir = makeTmpDir();
+  initRepo(dir);
+  ignoreEnvoy(dir);
+  writeFile(dir, 'base.txt', 'base\n');
+  if (extra && extra.base) extra.base(dir);
+  const baseSha = commitAll(dir, 'base');
+  for (let i = 0; i < files; i++) writeFile(dir, `c/f${i}.txt`, lines(perFile));
+  if (extra && extra.head) extra.head(dir);
+  const headSha = commitAll(dir, 'change');
+  writeHandoff(dir, { baseSha, headSha });
+  return dir;
+}
+
+test('complexity: 1 file, 10 lines -> Trivial with counts', () => {
+  const { status, out } = runPreflight(complexityRepo({ files: 1, perFile: 10 }));
+  assert.strictEqual(status, 'ok', out);
+  const c = complexity(out);
+  assert.ok(c, `expected a ### Complexity section\n${out}`);
+  assert.deepStrictEqual([c.files, c.lines, c.tier], [1, 10, 'Trivial'], c.text);
+});
+
+test('complexity: 5 files with few lines -> Small (file boundary)', () => {
+  const c = complexity(runPreflight(complexityRepo({ files: 5, perFile: 2 })).out);
+  assert.deepStrictEqual([c.files, c.lines, c.tier], [5, 10, 'Small'], c && c.text);
+});
+
+test('complexity: 1 file, 50 lines -> Small (line boundary)', () => {
+  const c = complexity(runPreflight(complexityRepo({ files: 1, perFile: 50 })).out);
+  assert.deepStrictEqual([c.files, c.lines, c.tier], [1, 50, 'Small'], c && c.text);
+});
+
+test('complexity: 1 file, 200 lines -> Medium', () => {
+  const c = complexity(runPreflight(complexityRepo({ files: 1, perFile: 200 })).out);
+  assert.deepStrictEqual([c.files, c.lines, c.tier], [1, 200, 'Medium'], c && c.text);
+});
+
+test('complexity: 1 file, 500 lines -> Large', () => {
+  const c = complexity(runPreflight(complexityRepo({ files: 1, perFile: 500 })).out);
+  assert.deepStrictEqual([c.files, c.lines, c.tier], [1, 500, 'Large'], c && c.text);
+});
+
+test('complexity: 20 files with few lines -> Large', () => {
+  const c = complexity(runPreflight(complexityRepo({ files: 20, perFile: 1 })).out);
+  assert.deepStrictEqual([c.files, c.lines, c.tier], [20, 20, 'Large'], c && c.text);
+});
+
+test('complexity: deletions count as files but not as lines; binary adds 0 lines', () => {
+  const dir = complexityRepo({
+    files: 1,
+    perFile: 3,
+    extra: {
+      base: (d) => writeFile(d, 'gone.txt', lines(400)),
+      head: (d) => {
+        fs.rmSync(path.join(d, 'gone.txt'));
+        fs.writeFileSync(path.join(d, 'img.bin'), Buffer.from([0, 1, 2, 0, 255, 0]));
+      },
+    },
+  });
+  const c = complexity(runPreflight(dir).out);
+  assert.ok(c, 'expected a ### Complexity section');
+  assert.deepStrictEqual([c.files, c.lines, c.tier], [3, 3, 'Trivial'], c.text);
+});
+
+test('complexity: no git -> could not be computed, STATUS unchanged', () => {
+  const dir = makeTmpDir();
+  writeHandoff(dir);
+  const { status, out } = runPreflight(dir);
+  assert.strictEqual(status, 'ok');
+  const c = complexity(out);
+  assert.ok(c, `expected a ### Complexity section\n${out}`);
+  assert.ok(/complexity could not be computed/i.test(c.text), c.text);
+});
+
+test('complexity: degraded path still prints the section', () => {
+  const dir = makeTmpDir();
+  initRepo(dir);
+  ignoreEnvoy(dir);
+  writeFile(dir, 'x.js', 'module.exports = 1;\n');
+  const sha = commitAll(dir, 'only');
+  writeHandoff(dir, { baseSha: sha, headSha: 'deadbeefdeadbeef' });
+  const { status, out } = runPreflight(dir);
+  assert.strictEqual(status, 'degraded');
+  const c = complexity(out);
+  assert.ok(c, `expected a ### Complexity section on the degraded path\n${out}`);
+  assert.ok(/complexity could not be computed/i.test(c.text), c.text);
+});
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
