@@ -123,6 +123,38 @@ test('matcher: regex metacharacters in globs are literal', () => {
   assert.strictEqual(m('appsettingsXjson', 'appsettings.json'), false);
 });
 
+test('matcher: a path with a newline (git diff -z) still matches ** globs', () => {
+  assert.strictEqual(m('a\nb/auth/x.ts', '**/auth/**'), true);
+  assert.strictEqual(m('src/auth/x\ny.ts', '**/auth/**'), true);
+  assert.strictEqual(m('a\nb/.env', '**/.env'), true);
+  assert.strictEqual(m('logs/x\n.txt', 'logs/**'), true);
+});
+
+test('matcher: a glob with more than two ** is refused (never matches) and matching stays fast', () => {
+  const bad = '**/a/**/a/**/a/**/b';
+  const deep = Array(40).fill('a').join('/') + '/c';
+  const t0 = Date.now();
+  assert.strictEqual(stackLoader.matchesSensitivePath(deep, [bad]), false);
+  assert.strictEqual(stackLoader.matchesSensitivePath('a/a/a/b', [bad]), false);
+  assert.ok(Date.now() - t0 < 1000, `matching took ${Date.now() - t0}ms`);
+  // Two ** are still allowed.
+  assert.strictEqual(m('x/a/y/b.ts', '**/a/**'), true);
+});
+
+test('sensitivePathGlobs skips a glob with more than two ** without throwing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-sensitive-bad-'));
+  fs.writeFileSync(path.join(dir, 'delta.md'), '# Delta\n\n## Sensitive Paths\n\n- `**/a/**/a/**/a/**/b`\n- `**/ok/**`\n');
+  assert.deepStrictEqual(stackLoader.sensitivePathGlobs(['delta'], dir), ['**/ok/**']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('sensitivePathGlobs takes only the first backticked token of a bullet with a trailing note', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-sensitive-note-'));
+  fs.writeFileSync(path.join(dir, 'eps.md'), '# Eps\n\n## Sensitive Paths\n\n- `**/auth/**` — login and session code\n- `**/*.pem` (keys), also `**/*.key`\n- **/*.env\n');
+  assert.deepStrictEqual(stackLoader.sensitivePathGlobs(['eps'], dir), ['**/auth/**', '**/*.pem', '**/*.env']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('matcher: empty or missing globs never match', () => {
   assert.strictEqual(stackLoader.matchesSensitivePath('src/auth/x.ts', []), false);
   assert.strictEqual(stackLoader.matchesSensitivePath('src/auth/x.ts', undefined), false);
@@ -172,6 +204,28 @@ test('controller, auth file and .env are sensitive under their stacks', () => {
   assert.strictEqual(stackLoader.matchesSensitivePath('.env', sec), true);
   assert.strictEqual(stackLoader.matchesSensitivePath('.env.production', sec), true);
   assert.strictEqual(stackLoader.matchesSensitivePath('hooks/pre-commit.sh', sec), true);
+});
+
+test('dependency manifests are sensitive (supply chain)', () => {
+  const dotnet = stackLoader.sensitivePathGlobs(['dotnet'], STACKS_DIR);
+  for (const f of ['src/Api/Api.csproj', 'Directory.Packages.props']) {
+    assert.strictEqual(stackLoader.matchesSensitivePath(f, dotnet), true, `${f} must be sensitive under dotnet`);
+  }
+  for (const stack of ['typescript', 'react']) {
+    const globs = stackLoader.sensitivePathGlobs([stack], STACKS_DIR);
+    for (const f of ['package.json', 'apps/web/package-lock.json', 'pnpm-lock.yaml', 'yarn.lock']) {
+      assert.strictEqual(stackLoader.matchesSensitivePath(f, globs), true, `${f} must be sensitive under ${stack}`);
+    }
+  }
+});
+
+test('upload handling is covered once, by security.md', () => {
+  assert.ok(!stackLoader.sensitivePathGlobs(['dotnet'], STACKS_DIR).includes('**/*Upload*.cs'));
+  assert.ok(!stackLoader.sensitivePathGlobs(['react'], STACKS_DIR).includes('**/*Upload*.tsx'));
+  const sec = stackLoader.sensitivePathGlobs(['security'], STACKS_DIR);
+  for (const f of ['src/Services/UploadService.cs', 'src/components/FileUpload.tsx']) {
+    assert.strictEqual(stackLoader.matchesSensitivePath(f, sec), true, `${f} must be sensitive under security`);
+  }
 });
 
 try { fs.rmSync(fixtureDir, { recursive: true, force: true }); } catch (_) {}
