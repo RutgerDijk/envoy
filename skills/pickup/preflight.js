@@ -8,14 +8,17 @@
  * writes .envoy/pickup/session.json (seeded from the tasks list) and
  * .envoy/active-skill.json, then prints a briefing.
  *
- * Emits `## STATUS: ok|fatal` as the first content line so the
+ * Emits `## STATUS: ok|degraded|fatal` as the first content line so the
  * eval harness (and Claude reading the inline `!` substitution) can parse
  * the outcome.
+ *
+ * `--verify-affected <rev>` (#101 task-4) is the per-task affected check
+ * that Step 13 runs before it marks a task done; see verifyAffected().
  */
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const CWD = process.cwd();
 const REPO_ROOT = process.env.ENVOY_REPO_ROOT || path.resolve(__dirname, '..', '..');
@@ -23,7 +26,7 @@ const { validate, validateFile } = require(path.join(REPO_ROOT, 'lib', 'validate
 const { extractEmbeddedBlock, ensureTasksDirIgnored } = require(path.join(REPO_ROOT, 'lib', 'tasks-embed'));
 const { writeActiveSkill } = require(path.join(REPO_ROOT, 'lib', 'active-skill'));
 const { appendEvent } = require(path.join(REPO_ROOT, 'lib', 'ledger'));
-const { resolveTestCommands } = require(path.join(REPO_ROOT, 'lib', 'test-commands'));
+const { resolveTestCommands, buildAffectedCommand } = require(path.join(REPO_ROOT, 'lib', 'test-commands'));
 const { load: loadSession, save: saveSession, reconcileTasks, describeReconcile } = require(path.join(REPO_ROOT, 'lib', 'session-state'));
 const { detectStacksCached } = require(path.join(REPO_ROOT, 'lib', 'stack-loader'));
 const { orderByDependencies, readyTasks } = require(path.join(REPO_ROOT, 'lib', 'task-payload'));
@@ -382,12 +385,91 @@ function printReady() {
   return 0;
 }
 
+// `--verify-affected <rev>` — Step 13, before a task is marked done. Pickup
+// tracks tasks in .envoy-tasks/<n>.json, so Claude Code's TaskCompleted hook
+// never fires for it; this mode is pickup's own check. Command source:
+// resolveTestCommands(cwd).affected (lib/test-commands.js), run ONCE (it is
+// project-wide). Changed files: the task's diff, `git diff <rev>..HEAD`,
+// deleted files excluded. Only the string from buildAffectedCommand (already
+// template-checked and quoted) is executed. Exit: 0 ok, 1 fatal/degraded.
+// Never reads or writes session state.
+const AFFECTED_TAIL_LINES = 40;
+const DEFAULT_AFFECTED_TIMEOUT_MS = 10 * 60 * 1000;
+
+function affectedTimeoutMs() {
+  const n = Number(process.env.ENVOY_AFFECTED_TIMEOUT_MS);
+  return Number.isInteger(n) && n > 0 ? n : DEFAULT_AFFECTED_TIMEOUT_MS;
+}
+
+function gitText(args) {
+  return execFileSync('git', args, { cwd: CWD, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function tailLines(text, n) {
+  const lines = String(text || '').replace(/\s+$/, '').split('\n');
+  return lines.slice(-n).join('\n');
+}
+
+function verifyAffected(rev) {
+  const degraded = (reason) => {
+    banner('degraded');
+    say(`Affected check could not run: ${reason}.`);
+    say('This is NOT a pass. Surface it to the user before marking the task done.');
+    return 1;
+  };
+  if (rev.startsWith('-')) return degraded(`base revision ${JSON.stringify(rev)} looks like an option`);
+
+  let top;
+  let files;
+  try {
+    top = gitText(['rev-parse', '--show-toplevel']).trim();
+    gitText(['rev-parse', '--verify', '--quiet', `${rev}^{commit}`]);
+    files = gitText(['diff', '--name-only', '-z', '--diff-filter=d', `${rev}..HEAD`, '--']).split('\0').filter(Boolean);
+  } catch (err) {
+    const detail = err && err.stderr ? String(err.stderr).trim().split('\n')[0] : '';
+    return degraded(`git could not resolve the task diff ${rev}..HEAD${detail ? ` (${detail})` : ''}`);
+  }
+
+  const testCommands = resolveTestCommands(top);
+  const warnings = testCommands.warnings || [];
+  const cmd = buildAffectedCommand(testCommands.affected, files);
+  if (!cmd) {
+    banner('ok');
+    for (const w of warnings) say(`WARNING: ${w}`);
+    say(testCommands.affected
+      ? `Affected check skipped: no changed files in ${rev}..HEAD.`
+      : 'Affected check skipped: no affected: command (lib/test-commands.js resolved none). Mark the task done as today.');
+    return 0;
+  }
+
+  const r = spawnSync(cmd, {
+    shell: true, cwd: top, encoding: 'utf8',
+    timeout: affectedTimeoutMs(), maxBuffer: 64 * 1024 * 1024,
+  });
+  const output = `${r.stdout || ''}${r.stderr || ''}`;
+  const failure = r.error
+    ? (r.error.code === 'ETIMEDOUT' ? `timed out after ${affectedTimeoutMs()} ms` : `could not complete (${r.error.code || r.error.message})`)
+    : (r.status !== 0 ? `exited ${r.status === null ? `on signal ${r.signal}` : r.status}` : null);
+
+  banner(failure ? 'fatal' : 'ok');
+  for (const w of warnings) say(`WARNING: ${w}`);
+  say(failure ? `Affected check FAILED: command ${failure}.` : 'Affected check passed.');
+  say(`Command: ${cmd}`);
+  say(`Changed files (${files.length}, from ${rev}..HEAD): ${files.join(', ')}`);
+  if (output.trim()) {
+    say(`Output (last ${AFFECTED_TAIL_LINES} lines):`);
+    say(tailLines(output, AFFECTED_TAIL_LINES));
+  }
+  if (failure) say('Do NOT mark the task done. Send this failure to the implementer as a fix round, then re-run this check.');
+  return failure ? 1 : 0;
+}
+
 // CLI dispatch. The briefing run forwards "$ARGUMENTS" quoted, so no tokens
 // or a leading positional (`2497`, `#2497`) goes to main(). Any unrecognized
 // `--` flag exits 2 — a typo must never fall through to main(), which would
 // reset session.json mid-Step 13.
 function usageError(msg) {
-  process.stderr.write(`${msg}\nUsage: preflight.js [--ready | --init-scratchpad [--exclude <id,...>] | --scratchpad-briefing <task-id> | --scratchpad-post <task-id> <category> <message> [files...] | --scratchpad-done <task-id>]\n`);
+  process.stderr.write(`${msg}\nUsage: preflight.js [--ready | --verify-affected <task-base-sha> | --init-scratchpad [--exclude <id,...>] | --scratchpad-briefing <task-id> | --scratchpad-post <task-id> <category> <message> [files...] | --scratchpad-done <task-id>]\n`);
   return 2;
 }
 
@@ -410,6 +492,9 @@ function cli(argv) {
       }
       return initScratchpad(exclude);
     }
+    case '--verify-affected':
+      if (rest.length !== 1) return usageError('Unknown argument: --verify-affected takes exactly one <task-base-sha>');
+      return verifyAffected(rest[0]);
     case '--scratchpad-briefing':
       if (rest.length !== 1) return usageError('Unknown argument: --scratchpad-briefing takes exactly one <task-id>');
       return scratchpadBriefing(rest[0]);
@@ -615,6 +700,7 @@ function main() {
     say('No test command could be resolved for this repo (no CLAUDE.md or stack profile Test Command section).');
     say('Do NOT default to a full-suite command. Instruct the implementer agent to determine and report the narrowest test command itself.');
   }
+  if (testCommands.affected) say(`Affected: ${testCommands.affected} — Step 13 runs it per task via --verify-affected (see steps/verify.md).`);
   say('');
   // Stack filter for the patterns — best-effort: a detection error means
   // "no filter" (all confirmed patterns), never a failed preflight.

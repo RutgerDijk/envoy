@@ -27,6 +27,7 @@ allowed-tools:
 - [ ] Step 1–6: Fetch issue, create worktree, detect stacks (`steps/worktree.md`)
 - [ ] Step 7–8: Viability check, pause for approval (`steps/plan.md`)
 - [ ] Step 9–13: Session state, search-first, dependency analysis, execute (`steps/tdd.md`)
+- [ ] Step 13, per task: note HEAD before the implementer; affected check before marking the task done (`steps/verify.md`, `preflight.js --verify-affected <task-base-sha>`)
 - [ ] Step 14: Spec compliance sweep (`steps/verify.md`)
 - [ ] Step 15: Handoff to review (`steps/handoff.md`)
 
@@ -87,6 +88,7 @@ Read each referenced step file in order. Each file is short (<120 lines) and cov
 | 1–6 | `steps/worktree.md` | Fetch issue, set in-progress label, create branch and worktree, merge permissions, detect stacks, record the issue's out-of-scope list in `docs/out-of-scope.md` |
 | 7–8 | `steps/plan.md` | Viability check, pause for approval (and error handling) |
 | 9–13 | `steps/tdd.md` | Session state, parse tasks, search-first, dependency analysis, execute loop |
+| 13 (per task) | `steps/verify.md` | Affected check before a task is marked done: `affected:` command from `lib/test-commands.js` on the task's diff |
 | 14 | `steps/verify.md` | Spec compliance sweep + completion report |
 | 15 | `steps/handoff.md` | Handoff to `/envoy:review` |
 | — | `steps/prompts.md` | Implementer, spec-compliance, and code-quality reviewer prompt templates |
@@ -110,6 +112,7 @@ Do not reorder steps and do not skip a file — each encodes a contract checked 
 **Libraries used:**
 - `lib/session-state.js` — Persist task progress across context compactions and sessions
 - `lib/out-of-scope.js` — Append the issue's top-level out-of-scope list to `docs/out-of-scope.md` (Step 6c), committed before task 1
+- `lib/test-commands.js` — Test commands; `affected:` drives the per-task affected check (`preflight.js --verify-affected`)
 
 **After pickup completes:**
 - `envoy:review` — Run comprehensive review (auto-invoked)

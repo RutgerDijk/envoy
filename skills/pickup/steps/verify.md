@@ -1,4 +1,44 @@
-# Pickup — Step 14: Spec compliance check (after all tasks)
+# Pickup — Per-task affected check (Step 13) and Step 14: Spec compliance check
+
+### Per-task affected check — run before marking each task done
+
+Claude Code's `TaskCompleted` hook never fires for pickup: pickup tracks
+tasks in `.envoy-tasks/<n>.json`, not in the Claude Code task list. So
+Step 13 runs this check itself, after item 7 (Commit) and before item 8
+(Update session state).
+
+- **Command source:** `lib/test-commands.js` — the project-wide
+  `resolveTestCommands(cwd).affected` (the `affected:` line of the
+  `## Test Command` section in CLAUDE.md or the stack profile), built with
+  `buildAffectedCommand(affected, files)`. It runs once, not once per stack.
+- **Changed-file source:** the task's diff — `git diff --name-only
+  <task-base-sha>..HEAD`, deleted files excluded.
+- **`<task-base-sha>`:** run `git rev-parse HEAD` before you dispatch the
+  task's implementer (Step 13 item 2) and keep the value for this task.
+
+Run one command from the worktree root. Do not build the shell command
+yourself:
+
+```bash
+node ${CLAUDE_SKILL_DIR}/preflight.js --verify-affected <task-base-sha>
+```
+
+Act on the first line:
+
+| Status | Meaning | Do |
+|--------|---------|----|
+| `## STATUS: ok` + `Affected check passed.` | The affected tests pass | Go to item 8: mark the task done |
+| `## STATUS: ok` + `Affected check skipped: …` | No `affected:` command, or no changed files | Go to item 8, as today |
+| `## STATUS: fatal` | The command failed or timed out | Do NOT run `session-state.js task <id> done`. Send the command and its output tail to the implementer as a fix round, commit the fix, then run this check again with the same `<task-base-sha>` |
+| `## STATUS: degraded` | Envoy could not run the check (no git, bad base sha) | This is NOT a pass. Surface the reason to the user before you mark the task done |
+
+A project with no `affected:` line always gets `skipped`, so its tasks
+complete as before. A `WARNING:` line means `lib/test-commands.js`
+rejected an unsafe template; report it to the user. Exit code: 0 for ok,
+1 for fatal or degraded, 2 for a usage error (no session state changes).
+
+---
+
 
 ### Step 14: Spec Compliance Check (after ALL tasks)
 

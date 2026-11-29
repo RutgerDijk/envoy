@@ -216,6 +216,7 @@ For each task in a round:
    diff. A finding it confirms fixed is closed; one it reports again
    stays open for the next round.
 7. Commit.
+   - Run the per-task affected check in `verify.md` (`preflight.js --verify-affected <task-base-sha>`, the HEAD you noted before item 2); on `fatal` do not mark the task done — fix round, then re-run.
 8. Mark the task `done` in session state (`session-state.js task <id> done`,
    as in Step 9 — `--ready` reads it) and update progress: `[===-------] N/Total tasks complete`
 
