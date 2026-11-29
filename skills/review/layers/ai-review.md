@@ -81,6 +81,7 @@ Agent({
   has exactly "file", "line" (integer >= 0), "claim" (the concrete case),
   "what", "why", "fix", "ifSkipped" and "level" ("issue" | "concern" |
   "note"). Output [] when nothing qualifies.
+  Put the JSON array as the last thing in your reply.
   `
 })
 ```

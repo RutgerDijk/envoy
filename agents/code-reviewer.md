@@ -68,7 +68,7 @@ There are no other levels.
 
 ## Output Format
 
-Output a JSON array and nothing else. Each element is one finding in the finding shape of `lib/schemas/review-findings.json`, reported with `source: code-reviewer`. Each element has exactly these keys:
+First report the retrieval context the dispatch asks for (files read, their scores, why). Then output the findings as one JSON array, fenced as `json`, as the last thing in your reply. Each element is one finding in the finding shape of `lib/schemas/review-findings.json`, reported with `source: code-reviewer`. Each element has exactly these keys:
 
 - `"file"` — repository-relative path
 - `"line"` — integer >= 0 (0 when the finding is about the file as a whole)
