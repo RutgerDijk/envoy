@@ -113,13 +113,37 @@ Use the comment's `path` and `line` from Step 1. The command prints the
 rejected or waived finding on the same file within 5 lines as JSON, or nothing.
 It prints nothing (exit 0) when the file is missing or the comment has no line.
 
-- **Hit (JSON printed):** reply with the Step 5 reply command, body
-  `Checked during the Envoy review: <reason>` — use the finding's `reason`
-  (rejected) or `waiverReason` (waived). Then resolve the thread with the Step 6
-  command. Skip Step 4 for this comment and dispatch no investigation. The
-  comment counts as addressed (replied + resolved).
-- **No findings file or no match (nothing printed):** Steps 4–6 run unchanged
-  for this comment.
+- **Hit (exit 0, JSON on stdout):** first compare the CodeRabbit comment's claim
+  with the finding's `claim` and its `reason` or `waiverReason`. A nearby line
+  is not proof that it is the same defect.
+  - **Same defect:** reply with body
+    `Checked during the Envoy review: <reason>` — use the finding's `reason`
+    (rejected) or `waiverReason` (waived). Then resolve the thread with the
+    Step 6 command. Skip Step 4 for this comment and dispatch no investigation.
+    The comment counts as addressed (replied + resolved).
+  - **Different defect, or unsure:** treat it as no match. Steps 4–6 run
+    unchanged for this comment.
+- **No findings file or no match (exit 0, nothing printed):** Steps 4–6 run
+  unchanged for this comment.
+- **Non-zero exit** (corrupt or invalid findings file): treat it as no match.
+  Steps 4–6 run unchanged. Never treat stderr output as a hit.
+
+The reason is free text. Never put it inside a double-quoted shell string.
+Write it into a quoted heredoc and pass the body as JSON:
+
+```bash
+REASON=$(cat <<'EOF'
+<reason or waiverReason, copied verbatim>
+EOF
+)
+jq -n --arg body "Checked during the Envoy review: $REASON" '{body: $body}' \
+  | gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments/<comment-id>/replies \
+      --method POST --input -
+```
+
+`<comment-id>` is the comment's `id` field from Step 1. `<thread-node-id>`
+for the resolve mutation comes from the Step 6 `reviewThreads` lookup (the
+thread whose first comment is this comment).
 
 ### Step 4: Apply Fixes
 
