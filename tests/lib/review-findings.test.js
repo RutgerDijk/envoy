@@ -108,7 +108,7 @@ test('file starts with two ABOUTME lines and requires only Node built-ins', () =
 
 test('exports the pure functions', () => {
   const mod = require(CLI);
-  for (const fn of ['initDoc', 'addFindings', 'applyVerdicts', 'waive', 'resolve', 'computeStatus', 'rejected']) {
+  for (const fn of ['initDoc', 'addFindings', 'applyVerdicts', 'waive', 'resolve', 'computeStatus', 'rejected', 'match']) {
     assert.strictEqual(typeof mod[fn], 'function', `${fn} should be exported`);
   }
 });
@@ -588,6 +588,109 @@ test('rejected prints [] when none are rejected', () => {
   const dir = mkTmp();
   mustRun(['init', dir, '--issue', '100', '--branch', 'feature/x']);
   assert.deepStrictEqual(JSON.parse(mustRun(['rejected', dir]).stdout), []);
+});
+
+// ── match (#100 task-15) ──────────────────────────────────────────
+
+section('match');
+
+const { match } = (() => { try { return require(CLI); } catch { return {}; } })();
+
+const REJECTED = { verdict: 'rejected', reason: 'covered by the validator' };
+const WAIVED = { verdict: 'confirmed', tier: 'reflex', resolution: 'waived', waiverReason: 'user: out of scope here' };
+
+test('match hits a rejected finding on the same file at distance 0 and at distance 5', () => {
+  const d = doc([f({ id: 'r1', line: 10, ...REJECTED })]);
+  assert.strictEqual(match(d, 'lib/a.js', 10).id, 'r1');
+  assert.strictEqual(match(d, 'lib/a.js', 10).reason, 'covered by the validator');
+  assert.strictEqual(match(d, 'lib/a.js', 15).id, 'r1');
+  assert.strictEqual(match(d, 'lib/a.js', 5).id, 'r1');
+});
+
+test('match misses at line distance 6 (near miss)', () => {
+  const d = doc([f({ id: 'r1', line: 10, ...REJECTED })]);
+  assert.strictEqual(match(d, 'lib/a.js', 16), null);
+  assert.strictEqual(match(d, 'lib/a.js', 4), null);
+});
+
+test('match misses on a different file', () => {
+  const d = doc([f({ id: 'r1', line: 10, ...REJECTED })]);
+  assert.strictEqual(match(d, 'lib/b.js', 10), null);
+});
+
+test('match hits a waived finding and carries its waiverReason', () => {
+  const d = doc([f({ id: 'w1', line: 20, ...WAIVED })]);
+  const hit = match(d, 'lib/a.js', 22);
+  assert.strictEqual(hit.id, 'w1');
+  assert.strictEqual(hit.waiverReason, 'user: out of scope here');
+});
+
+test('match ignores confirmed, fixed, open and needs_validation findings at the same line', () => {
+  const d = doc([
+    f({ id: 'o1', line: 10 }),
+    f({ id: 'c1', line: 10, verdict: 'confirmed', tier: 'floor' }),
+    f({ id: 'x1', line: 10, verdict: 'confirmed', tier: 'reflex', resolution: 'fixed', commitSha: 'abc' }),
+    f({ id: 'n1', line: 10, verdict: 'needs_validation', question: 'q' }),
+  ]);
+  assert.strictEqual(match(d, 'lib/a.js', 10), null);
+});
+
+test('match picks the nearest of two candidates; a tie goes to the first in file order', () => {
+  const d = doc([
+    f({ id: 'far', line: 10, ...REJECTED }),
+    f({ id: 'near', line: 13, ...REJECTED }),
+  ]);
+  assert.strictEqual(match(d, 'lib/a.js', 14).id, 'near');
+  const tie = doc([
+    f({ id: 'first', line: 10, ...REJECTED }),
+    f({ id: 'second', line: 14, ...REJECTED }),
+  ]);
+  assert.strictEqual(match(tie, 'lib/a.js', 12).id, 'first');
+});
+
+test('match normalises a ./ prefix and backslashes on either side', () => {
+  const d = doc([f({ id: 'r1', file: './lib/a.js', line: 10, ...REJECTED })]);
+  assert.strictEqual(match(d, 'lib/a.js', 10).id, 'r1');
+  const d2 = doc([f({ id: 'r2', line: 10, ...REJECTED })]);
+  assert.strictEqual(match(d2, './lib/a.js', 10).id, 'r2');
+  assert.strictEqual(match(d2, 'lib\\a.js', 10).id, 'r2');
+});
+
+test('match returns null for a null, negative or non-integer line', () => {
+  const d = doc([f({ id: 'r1', line: 10, ...REJECTED })]);
+  assert.strictEqual(match(d, 'lib/a.js', null), null);
+  assert.strictEqual(match(d, 'lib/a.js', -1), null);
+  assert.strictEqual(match(d, 'lib/a.js', 10.5), null);
+  assert.strictEqual(match(d, 'lib/a.js', NaN), null);
+});
+
+test('match CLI prints the hit as JSON with its reason and exits 0; prints nothing on no match', () => {
+  const dir = mkTmp();
+  initWith(dir, { 'code-reviewer': [reviewerFinding({ line: 10 })] });
+  mustRun(['verdicts', dir, writeJson(dir, 'v.json', [
+    { id: 'code-reviewer-1-1', verdict: 'rejected', reason: 'covered by the validator' },
+  ])]);
+  const hit = JSON.parse(mustRun(['match', dir, './lib/a.js', '12']).stdout);
+  assert.strictEqual(hit.id, 'code-reviewer-1-1');
+  assert.strictEqual(hit.reason, 'covered by the validator');
+  assert.strictEqual(mustRun(['match', dir, 'lib/a.js', '16']).stdout, '');
+});
+
+test('match CLI with no findings file, or a null/garbage line, prints nothing and exits 0', () => {
+  const dir = mkTmp();
+  assert.strictEqual(mustRun(['match', dir, 'lib/a.js', '10']).stdout, '');
+  initWith(dir, { 'code-reviewer': [reviewerFinding({ line: 10 })] });
+  mustRun(['verdicts', dir, writeJson(dir, 'v.json', [
+    { id: 'code-reviewer-1-1', verdict: 'rejected', reason: 'r' },
+  ])]);
+  assert.strictEqual(mustRun(['match', dir, 'lib/a.js', 'null']).stdout, '');
+  assert.strictEqual(mustRun(['match', dir, 'lib/a.js', '1x']).stdout, '');
+});
+
+test('match CLI with a missing argument is a usage error (exit 2)', () => {
+  const dir = mkTmp();
+  assert.strictEqual(run(['match', dir, 'lib/a.js']).status, 2);
+  assert.strictEqual(run(['match', dir]).status, 2);
 });
 
 // ═══════════════════════════════════════════════════════════════════

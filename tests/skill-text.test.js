@@ -1134,6 +1134,37 @@ test('review ai-review.md reports finish and rejected, and asks needs_validation
   assert.ok(!/lib\/review-findings\.js/.test(t), 'resolution reaches the CLI only via $FINDINGS_CLI');
 });
 
+// --- CodeRabbit comments that repeat a rejected finding (#100 task-15) ------
+// A comment that repeats a finding the refuter rejected (or the user waived) is
+// answered with the recorded reason, through `review-findings.js match`.
+
+const CR_SKILL_REL = 'skills/coderabbit-pr-review/SKILL.md';
+
+test('coderabbit SKILL.md runs review-findings.js match through the plugin root, guarded by the findings file', () => {
+  const s = read(CR_SKILL_REL);
+  assert.ok(/\$\{CLAUDE_PLUGIN_ROOT:-\$\{CLAUDE_SKILL_DIR\}\/\.\.\/\.\.\}\/lib\/review-findings\.js"? match \. "<path>" <line>/.test(s),
+    'SKILL.md must run ${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}/lib/review-findings.js match . "<path>" <line>');
+  assert.ok(/\.envoy\/review\/findings\.json/.test(s), 'the match check is guarded by .envoy/review/findings.json');
+  assert.ok(!/(^|[\s"'`])lib\/review-findings\.js/m.test(s), 'no bare cwd-relative lib/review-findings.js path');
+});
+
+test('coderabbit SKILL.md replies with the exact prefix, resolves the thread and dispatches no investigation on a hit', () => {
+  const s = read(CR_SKILL_REL);
+  const flat = s.replace(/\s+/g, ' ');
+  assert.ok(/Checked during the Envoy review: /.test(s), 'reply prefix "Checked during the Envoy review:"');
+  assert.ok(/waiverReason/.test(s) && /`reason`/.test(s), 'the reply carries reason or waiverReason');
+  assert.ok(/resolve/i.test(flat) && /Step 6/.test(flat), 'a hit resolves the thread with the Step 6 command');
+  assert.ok(/no investigation/i.test(flat) || /not dispatch an investigation/i.test(flat), 'a hit dispatches no investigation');
+  assert.ok(/no match/i.test(flat) && /unchanged/i.test(flat), 'no file or no match leaves Steps 4–6 unchanged');
+});
+
+test('coderabbit SKILL.md places the match check before Step 4', () => {
+  const s = read(CR_SKILL_REL);
+  const m = s.indexOf('review-findings.js" match');
+  const step4 = s.search(/^### Step 4\b/m);
+  assert.ok(m >= 0 && step4 >= 0 && m < step4, 'the match check must sit before ### Step 4');
+});
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
