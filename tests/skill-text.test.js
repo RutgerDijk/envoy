@@ -1005,6 +1005,78 @@ test('review Layer 1 Step 4 saves the refuter reply and runs verdicts, retrying 
   assert.ok(!/lib\/review-findings\.js/.test(t), 'Step 4 reaches the CLI only via $FINDINGS_CLI');
 });
 
+// ---------------------------------------------------------------------------
+// Findings are resolved by tier and the review status is computed, not
+// asserted (#100 task-14).
+
+const L1_RESOLVE = () => aiReviewSection(/^## Apply Fixes from Layer 1.*$/m, /^## /m);
+
+// Text of review SKILL.md from "## Write the finalize handoff" to the next "## ".
+function reviewHandoffSection() {
+  const s = read('skills/review/SKILL.md');
+  const m = s.match(/^## Write the finalize handoff.*$/m);
+  if (!m) return '';
+  const rest = s.slice(m.index + m[0].length);
+  const stop = rest.search(/^## /m);
+  return stop < 0 ? rest : rest.slice(0, stop);
+}
+
+test('review SKILL.md handoff step computes reviewStatus from $FINDINGS_CLI status, with no hand-written value', () => {
+  const t = reviewHandoffSection();
+  assert.ok(t, 'SKILL.md must carry a "## Write the finalize handoff" section');
+  assert.ok(/\$FINDINGS_CLI status \./.test(t), 'the handoff step runs $FINDINGS_CLI status .');
+  assert.ok(/first (word|line)/i.test(t), 'reviewStatus is the first word of the status output');
+  assert.ok(!/reviewStatus\s*:\s*['"][a-z-]+['"]/.test(t), 'no hand-written reviewStatus literal in the handoff');
+  assert.ok(!/\?\s*'approved'/.test(t), "no ternary producing a literal 'approved'");
+  assert.ok(/needs-fixes/.test(t) && /allLayersPassed/.test(t), 'a failed other layer still yields needs-fixes');
+  assert.ok(/waived/.test(t) && /rejected/.test(t), 'the Layer 1 entry carries waived and rejected counts');
+  assert.ok(!/lib\/review-findings\.js/.test(t), 'the handoff step reaches the CLI only via $FINDINGS_CLI');
+});
+
+test('review SKILL.md Layer 1 report row and handoff findings count come from the status counts', () => {
+  const s = read('skills/review/SKILL.md');
+  const row = s.split('\n').find((l) => /^\| 1: AI Review \|/.test(l)) || '';
+  assert.ok(/waived/.test(row) && /rejected/.test(row), 'the Layer 1 report row shows waived and rejected counts');
+  const flat = reviewHandoffSection().replace(/\s+/g, ' ');
+  assert.ok(/same (command|output)/i.test(flat), 'report row and handoff counts come from the same status output');
+});
+
+test('review SKILL.md lists envoy:finding-refuter in Spawns and allows AskUserQuestion', () => {
+  const s = read('skills/review/SKILL.md');
+  assert.ok(/^- Layer 1:[^\n]*`envoy:finding-refuter`/m.test(s), 'Spawns lists envoy:finding-refuter for Layer 1');
+  const lines = frontmatterLines(s) || [];
+  assert.ok(lines.some((l) => /^\s+-\s+AskUserQuestion\s*$/.test(l)), 'review allowed-tools must list AskUserQuestion');
+});
+
+test('review ai-review.md resolves confirmed findings by tier: floor fixed without a question, reflex asked', () => {
+  const t = L1_RESOLVE();
+  assert.ok(t, 'ai-review.md must carry the "## Apply Fixes from Layer 1" section');
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/`floor`[^.]*fix/i.test(flat) && /no question/i.test(flat), 'a confirmed floor finding is fixed with no question');
+  assert.ok(/\$FINDINGS_CLI resolve \. <id> <sha>/.test(t), 'a fix is recorded with $FINDINGS_CLI resolve . <id> <sha>');
+  assert.ok(/`reflex`/.test(t) && /AskUserQuestion/.test(t) && /recommended/i.test(flat), 'a confirmed reflex finding goes to AskUserQuestion with fix recommended');
+  assert.ok(/\$FINDINGS_CLI waive \. <id>/.test(t), 'a waiver is stored with $FINDINGS_CLI waive');
+  assert.ok(/specific to this change/i.test(flat), 'the waiver reason is specific to this change');
+});
+
+test('review ai-review.md says only the user grants a waiver', () => {
+  const flat = L1_RESOLVE().replace(/\s+/g, ' ');
+  assert.ok(/only the user grants a waiver/i.test(flat), 'states that only the user grants a waiver');
+  assert.ok(/never waives? on (its|your) own/i.test(flat), 'the agent never waives on its own');
+});
+
+test('review ai-review.md reports finish and rejected, and asks needs_validation through AskUserQuestion into verdicts', () => {
+  const t = L1_RESOLVE();
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/`finish`/.test(t) && /not acted on/i.test(flat), 'finish findings are listed and not acted on');
+  assert.ok(/rejected/.test(t) && /reason/.test(t), 'rejected findings are listed with their reason');
+  assert.ok(/needs_validation/.test(t) && /`question`/.test(t), 'needs_validation is asked with the refuter question text');
+  assert.ok(/\$FINDINGS_CLI verdicts \./.test(t), 'the answer is saved via $FINDINGS_CLI verdicts');
+  assert.ok(/"verdict"\s*:\s*"confirmed"[^}]*"tier"/.test(t) && /"verdict"\s*:\s*"rejected"[^}]*"reason"/.test(t),
+    'the answer is a confirmed verdict with a tier or a rejected verdict with a reason');
+  assert.ok(!/lib\/review-findings\.js/.test(t), 'resolution reaches the CLI only via $FINDINGS_CLI');
+});
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

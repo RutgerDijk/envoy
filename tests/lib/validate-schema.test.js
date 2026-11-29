@@ -210,6 +210,58 @@ test('handoff-review-to-finalize passes once a "tests" entry is present', () => 
   assert.strictEqual(result.valid, true, `expected validation to pass: ${JSON.stringify(result.errors)}`);
 });
 
+section('handoff-review-to-finalize — computed status and Layer 1 counts (#100 task-14)');
+
+function tierHandoff(reviewStatus, aiReview) {
+  return {
+    $schemaVersion: '1',
+    issueNumber: 100,
+    branch: 'feature/x',
+    reviewStatus,
+    layers: [
+      { name: 'lint', status: 'passed', findings: 0 },
+      { name: 'tests', status: 'passed', findings: 0 },
+      aiReview,
+    ],
+  };
+}
+
+test('handoff without waived/rejected counts still validates', () => {
+  const r = validate('handoff-review-to-finalize', tierHandoff('approved', { name: 'ai-review', status: 'fixed', findings: 3 }));
+  assert.strictEqual(r.valid, true, JSON.stringify(r.errors));
+});
+
+test('handoff with waived and rejected counts on the Layer 1 entry validates', () => {
+  const r = validate('handoff-review-to-finalize',
+    tierHandoff('approved', { name: 'ai-review', status: 'fixed', findings: 5, waived: 1, rejected: 2 }));
+  assert.strictEqual(r.valid, true, JSON.stringify(r.errors));
+});
+
+test('handoff with a non-number waived or rejected count fails', () => {
+  const w = validate('handoff-review-to-finalize',
+    tierHandoff('approved', { name: 'ai-review', status: 'fixed', findings: 5, waived: 'one' }));
+  assert.strictEqual(w.valid, false, 'waived must be a number');
+  const r = validate('handoff-review-to-finalize',
+    tierHandoff('approved', { name: 'ai-review', status: 'fixed', findings: 5, rejected: '2' }));
+  assert.strictEqual(r.valid, false, 'rejected must be a number');
+});
+
+test('reviewStatus "changes-required" (first word of review-findings status) validates', () => {
+  const r = validate('handoff-review-to-finalize',
+    tierHandoff('changes-required', { name: 'ai-review', status: 'failed', findings: 2, waived: 0, rejected: 0 }));
+  assert.strictEqual(r.valid, true, JSON.stringify(r.errors));
+});
+
+test('reviewStatus "needs-fixes" still validates (other-layer gate, back-compat)', () => {
+  const r = validate('handoff-review-to-finalize', tierHandoff('needs-fixes', { name: 'ai-review', status: 'passed', findings: 0 }));
+  assert.strictEqual(r.valid, true, JSON.stringify(r.errors));
+});
+
+test('an unknown reviewStatus value still fails', () => {
+  const r = validate('handoff-review-to-finalize', tierHandoff('looks-good', { name: 'ai-review', status: 'passed', findings: 0 }));
+  assert.strictEqual(r.valid, false, 'unknown reviewStatus must fail');
+});
+
 section('review-findings schema');
 
 function sampleFindings() {
