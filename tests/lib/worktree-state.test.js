@@ -318,6 +318,52 @@ test('worktree-side rename (second status column R): reports the new path once',
   }
 });
 
+section('ignoredFiles: git worktree remove deletes ignored files too');
+
+/** Commit a .gitignore in the worktree so later ignored files are real. */
+function ignore(wt, lines) {
+  fs.writeFileSync(path.join(wt, '.gitignore'), lines.join('\n') + '\n');
+  git(wt, ['add', '--', '.gitignore']);
+  git(wt, ['commit', '-q', '-m', 'ignore']);
+}
+
+function makeToolCopies(wt) {
+  for (const d of ['.claude', '.envoy', '.envoy-tasks', 'node_modules/pkg', 'sub/node_modules/pkg']) {
+    fs.mkdirSync(path.join(wt, d), { recursive: true });
+    fs.writeFileSync(path.join(wt, d, 'f'), 'x');
+  }
+  fs.writeFileSync(path.join(wt, '.envoy-scratchpad.json'), '{}');
+}
+
+const TOOL_IGNORES = ['.env', '.claude/', '.envoy/', '.envoy-tasks/', '.envoy-scratchpad.json', 'node_modules/'];
+
+test('ignoredFiles is exported', () => {
+  assert.strictEqual(typeof worktreeState.ignoredFiles, 'function');
+});
+
+test('an ignored .env is listed', () => {
+  const { root, wt } = makeRepoWithWorktree();
+  try {
+    ignore(wt, TOOL_IGNORES);
+    fs.writeFileSync(path.join(wt, '.env'), 'SECRET=1\n');
+    makeToolCopies(wt);
+    assert.deepStrictEqual(worktreeState.ignoredFiles(wt), ['.env']);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('only re-creatable tool copies ignored (.claude/, .envoy*, node_modules/) -> empty', () => {
+  const { root, wt } = makeRepoWithWorktree();
+  try {
+    ignore(wt, TOOL_IGNORES);
+    makeToolCopies(wt);
+    assert.deepStrictEqual(worktreeState.ignoredFiles(wt), []);
+  } finally {
+    cleanup(root);
+  }
+});
+
 section('assertRemovable: only worktrees under <repo>/.worktrees/');
 
 test('passes for a registered worktree under .worktrees/', () => {
@@ -430,6 +476,45 @@ test('removable exits 1 with the reason for a path outside .worktrees/ and sugge
     assert.strictEqual(r.status, 1);
     assert.match(r.stderr, /\.worktrees/);
     assert.ok(!/worktree remove/.test(r.stdout + r.stderr), 'no removal command may be suggested');
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('changes prints ignored entries after uncommitted paths, marked ignored:', () => {
+  const { root, wt } = makeRepoWithWorktree();
+  try {
+    ignore(wt, TOOL_IGNORES);
+    fs.writeFileSync(path.join(wt, '.env'), 'SECRET=1\n');
+    makeToolCopies(wt);
+    fs.writeFileSync(path.join(wt, 'tracked.txt'), 'changed\n');
+    const r = runCli(['changes', wt]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(r.stdout.split('\n').filter(Boolean), ['tracked.txt', 'ignored: .env']);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('changes prints nothing when only tool copies are ignored', () => {
+  const { root, wt } = makeRepoWithWorktree();
+  try {
+    ignore(wt, TOOL_IGNORES);
+    makeToolCopies(wt);
+    const r = runCli(['changes', wt]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout, '');
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('changes on a non-git path exits 2', () => {
+  const root = makeTmp('wt-nogit-');
+  try {
+    const r = runCli(['changes', root]);
+    assert.strictEqual(r.status, 2);
+    assert.strictEqual(r.stdout, '');
   } finally {
     cleanup(root);
   }

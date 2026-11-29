@@ -157,6 +157,30 @@ for (const [label, body, fullMd] of [
   });
 }
 
+for (const [label, body] of [
+  ['cleanup Step 6', cleanupStep6],
+  ['using-git-worktrees', wtMd],
+]) {
+  test(`${label}: says ignored files are listed too`, () => {
+    assert.ok(/ignored files/i.test(body), 'expected the skill to say ignored files are listed');
+  });
+
+  test(`${label}: a failed plain remove stops and never escalates to --force or branch deletion`, () => {
+    const plain = body.indexOf('git worktree remove "$WORKTREE_PATH"');
+    assert.ok(plain !== -1, 'expected the plain remove');
+    const after = body.slice(plain, plain + 600);
+    assert.ok(/non-zero exit/i.test(after) && /\bSTOP\b/.test(after), 'expected a STOP on a non-zero exit right after the plain remove');
+    assert.ok(/(never|do not)[^.\n]*--force/i.test(after), 'expected an explicit ban on escalating to --force');
+    assert.ok(/(never|do not)[^.\n]*(delete|deletion)[^.\n]*branch|branch[^.\n]*(never|do not)/i.test(after) || /do not (continue to|run) Step 7/i.test(after), 'expected an explicit ban on continuing to branch deletion');
+  });
+}
+
+test('using-git-worktrees: the "no" branch says do not delete the branch', () => {
+  const noIdx = wtMd.search(/On "no"/);
+  assert.ok(noIdx !== -1, 'expected an On "no" branch');
+  assert.ok(/do not delete the branch/i.test(wtMd.slice(noIdx, noIdx + 300)), 'expected "do not delete the branch" in the no branch');
+});
+
 test('cleanup allows the AskUserQuestion tool', () => {
   const fm = md.split('---')[1];
   assert.ok(/-\s+AskUserQuestion/.test(fm), 'cleanup allowed-tools must include AskUserQuestion');
