@@ -31,7 +31,7 @@ The dispatch gives you:
 
 ## Verdicts
 
-Return exactly one verdict per finding id you were sent:
+Return exactly one verdict per finding id in the findings-to-judge list:
 
 - `"confirmed"` — the concrete case holds in the code. Put in `"evidence"` the file:line that produces the wrong result and why no guard stops it.
 - `"rejected"` — the concrete case does not hold. Put the reason in `"reason"`: the guard, check or constraint that disproves it, with its file:line.
@@ -49,6 +49,14 @@ When a finding repeats a finding rejected in a previous pass (same file,
 same defect), return `"rejected"` with the earlier rejection's reason —
 unless the code at that line has changed so that the earlier reason no
 longer holds. In that case judge it again from the code.
+
+An earlier rejection whose reason is `duplicate of …` is never reused: the
+finding it pointed at is not carried into the next pass, so judge the
+repeated finding from the code.
+
+The previous-pass rejections are reference only. Return verdicts only for
+ids in the findings-to-judge list, never for an id from the previous-pass
+list.
 
 ## Tiers
 

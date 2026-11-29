@@ -279,7 +279,10 @@ Agent({
 
   When a finding repeats a previous-pass rejection, match it to the earlier
   rejection and return "rejected" with that reason, unless the code at that
-  line changed so the reason no longer holds.
+  line changed so the reason no longer holds. An earlier rejection whose
+  reason is "duplicate of …" is never reused; judge that finding from the
+  code. The previous-pass list is reference only: return verdicts only for
+  ids in the findings-to-judge list.
 
   Read each finding's file and line yourself. Return one verdict per id:
   "confirmed" with file:line "evidence", "rejected" with a "reason", or
