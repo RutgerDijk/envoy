@@ -31,6 +31,7 @@ const HOOK_PROFILES = {
   'pre-compact':            ['minimal', 'standard', 'strict'],
   'post-edit-accumulator':  ['standard', 'strict'],
   'stop-batch-lint':        ['standard', 'strict'],
+  'stop-verify':            ['standard', 'strict'],
   'learning-extractor':     ['standard', 'strict'],
   'post-pr-poll':           ['standard', 'strict'],
   'coderabbit-aggregator':  ['standard', 'strict'],

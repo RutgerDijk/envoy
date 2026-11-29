@@ -389,8 +389,11 @@ test('no affected: line -> no-op (no run, no log, exit 0)', () => {
   assert.strictEqual(r.code, 0, r.stderr);
   assert.strictEqual(runs(dir).length, 0);
   assert.deepStrictEqual(observeLog(dir), []);
-  // control: with the affected: line declared the same fixture is checked
+  // the pending file is dropped so it cannot grow without bound
+  assert.deepStrictEqual(pending(dir), []);
+  // control: with the affected: line declared, a new edit is checked
   write(dir, 'CLAUDE.md', AFFECTED_MD);
+  edit(dir, 'src/a.js');
   assert.strictEqual(stop(dir, { ENVOY_HOOK_PROFILE: 'strict' }).code, 2);
 });
 

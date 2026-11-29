@@ -30,6 +30,7 @@ Hooks receive JSON on stdin describing the event. They control behavior via exit
 | `post-edit-accumulator.js` | PostToolUse (Edit/Write) | Tracks edited files for batched processing |
 | `post-pr-poll.js` | PostToolUse (Bash) | Triggers CodeRabbit polling after `gh pr create` |
 | `stop-batch-lint.js` | Stop | Runs lint once across all session edits |
+| `stop-verify.js` | Stop | Runs the project's `affected:` test command on files edited since the last passing check. Observe-only by default: a failure is logged as a would-block record in `.envoy/observe-log.jsonl`; `ENVOY_HOOK_PROFILE=strict` exits 2. Skips when `stop_hook_active` is set or the newest commit is a TDD RED step (adds only test files). Timeout: `ENVOY_STOP_VERIFY_TIMEOUT_MS` (default 120 s) |
 | `learning-extractor.js` | Stop (async) | Saves recurring review patterns to memory |
 
 ## Config Protection
