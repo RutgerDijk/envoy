@@ -123,8 +123,8 @@ for (const level of ['issue', 'concern', 'note']) {
 
 test('security-audit.md never suggests a part of a finding may be missing', () => {
   assert.ok(!/one of the (four )?parts (depends|may|can|is optional)/i.test(securityText), 'no level may permit a missing part');
-  assert.ok(/outside the diff/i.test(levelDefinition('concern')), '"concern" must tie exploitability to configuration outside the diff');
-  assert.ok(/low impact/i.test(levelDefinition('note')), '"note" must say what low impact means');
+  assert.ok(/outside\s+the\s+diff/i.test(levelDefinition('concern')), '"concern" must tie exploitability to configuration outside the diff');
+  assert.ok(/low\s+impact/i.test(levelDefinition('note')), '"note" must say what low impact means');
 });
 
 test('security-audit.md JSON example is a valid findings array', () => {
