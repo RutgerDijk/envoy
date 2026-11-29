@@ -91,6 +91,8 @@ With hooks:
 - **Edits through Bash are not tracked.** Only Edit/Write tool calls are recorded (`post-edit-accumulator`).
 - **Parallel with `stop-batch-lint`:** Stop hooks may run at the same time, so a formatter can rewrite files during the check.
 - **A known failure is not re-run:** the same files, sizes and mtimes with the same command skip the run and the log line until a file changes.
+- **Same repo only:** entries are checked only by a Stop whose cwd is in the same repo or worktree as the edited file.
+- **A fix outside the pending files** (a Bash edit, a fixture or env change) does not lift the known-failure skip until a pending file changes.
 - **`.envoy/` must be gitignored.** The pending list lives in `.envoy/stop-verify/`. `/envoy:doctor` checks the ignore entry.
 
 ## Hook Profiles
