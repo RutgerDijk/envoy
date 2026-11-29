@@ -486,6 +486,122 @@ test('cleanup resolves MAIN_REPO from git worktree list --porcelain, no awk', ()
   assert.ok(/\b(sed|grep)\b/.test(line), `MAIN_REPO must be filtered with sed or grep: ${line}`);
 });
 
+// --- destructive git commands in code blocks (#100 task-6) ------------------
+//
+// A skill must not instruct what hooks/git-guard.js refuses. Every fenced
+// code block in skills/ and agents/ is fed to the guard's own matcher; a hit
+// fails unless that segment carries the inline `ENVOY_OVERRIDE=1` prefix (the
+// override record is then the audit line). Prose outside fences is not
+// scanned. Known blind spot (tokenizer): a `<placeholder>` reads as a
+// redirect, so the words after it are dropped (`git checkout <x> .` is
+// missed); write placeholders as quoted words (`"$BRANCH"`, `"<branch>"`).
+
+const { findAllDestructive } = require('../hooks/git-guard');
+
+// Returns one { startLine, lines } per fenced block (``` or ~~~, any info
+// string). A block closes on the same fence char with at least the same
+// length and no info string, so a ```` fence may hold ``` lines.
+function fencedBlocks(content) {
+  const blocks = [];
+  const lines = content.split('\n');
+  let open = null;
+  lines.forEach((text, i) => {
+    const m = text.match(/^\s*(`{3,}|~{3,})(.*)$/);
+    if (!open) {
+      if (m) open = { fence: m[1], startLine: i + 2, lines: [] };
+      return;
+    }
+    if (m && m[1][0] === open.fence[0] && m[1].length >= open.fence.length && m[2].trim() === '') {
+      blocks.push({ startLine: open.startLine, lines: open.lines });
+      open = null;
+      return;
+    }
+    open.lines.push(text);
+  });
+  return blocks;
+}
+
+// Returns one { file, line, segment, rule } per destructive git segment in a
+// fenced block that has no inline ENVOY_OVERRIDE=1 prefix.
+function scanDestructive(file) {
+  const hits = [];
+  for (const block of fencedBlocks(fs.readFileSync(file, 'utf8'))) {
+    for (const m of findAllDestructive(block.lines.join('\n'))) {
+      if (m.inlineOverride) continue;
+      const words = m.segment.split(' ');
+      const idx = block.lines.findIndex((l) => words.every((w) => l.includes(w)));
+      hits.push({ file, line: block.startLine + Math.max(idx, 0), segment: m.segment, rule: m.rule });
+    }
+  }
+  return hits;
+}
+
+function formatDestructive(hits) {
+  return hits.map((h) => `${path.relative(REPO_ROOT, h.file)}:${h.line}: ${h.segment}  [${h.rule}]`).join('\n');
+}
+
+test('fixture code block holding `git reset --hard origin/main` is flagged with file and line', () => {
+  const file = fixture('# Skill\n\n```bash\ngit fetch\ngit reset --hard origin/main\n```\n');
+  const hits = scanDestructive(file);
+  assert.strictEqual(hits.length, 1, formatDestructive(hits));
+  assert.strictEqual(hits[0].file, file);
+  assert.strictEqual(hits[0].line, 5);
+  assert.strictEqual(hits[0].rule, 'reset');
+});
+
+test('fixture code block with an info-less or ~~~ fence is scanned too', () => {
+  assert.strictEqual(scanDestructive(fixture('```\ngit branch -D "$BRANCH"\n```\n')).length, 1);
+  assert.strictEqual(scanDestructive(fixture('~~~sh\ngit checkout -- .\n~~~\n')).length, 1);
+});
+
+test('fixture code block with `ENVOY_OVERRIDE=1 git reset --hard origin/main` passes', () => {
+  assert.deepStrictEqual(scanDestructive(fixture('```bash\nENVOY_OVERRIDE=1 git reset --hard origin/main\n```\n')), []);
+});
+
+test('fixture prose holding `git reset --hard origin/main` outside a fence passes', () => {
+  assert.deepStrictEqual(scanDestructive(fixture('# Skill\n\nNever run git reset --hard origin/main here.\n')), []);
+});
+
+test('no skill or agent code block runs a command the git guard blocks', () => {
+  const files = skillAndAgentMarkdown();
+  assert.ok(files.length > 0, 'expected markdown files under skills/ and agents/');
+  const hits = files.flatMap((f) => scanDestructive(f));
+  assert.strictEqual(hits.length, 0, `blocked git command in a code block:\n${formatDestructive(hits)}`);
+});
+
+test('review cleanup layer reverts only the failed category files, from a list taken before it ran', () => {
+  const s = read('skills/review/layers/cleanup.md');
+  assert.ok(!/git checkout (-- )?\.(\s|$)/m.test(s), 'cleanup layer must not revert the whole tree');
+  assert.ok(/git checkout -- /.test(s), 'cleanup layer must revert named files with `git checkout -- <files>`');
+  assert.ok(/before (the|each) category/i.test(s), 'cleanup layer must record the file list before the category runs');
+  assert.ok(!/git clean/.test(s), 'new files go by explicit path, not git clean');
+});
+
+test('wiki-sync clones the wiki fresh into a temporary directory, no reset', () => {
+  const s = read('skills/wiki-sync/SKILL.md');
+  assert.ok(!/reset --hard/.test(s), 'wiki-sync must not hard-reset a clone');
+  assert.ok(/mktemp -d/.test(s), 'wiki-sync must make a temporary directory with mktemp -d');
+  assert.ok(/git clone --depth 1 /.test(s), 'wiki-sync must clone with --depth 1');
+  assert.ok(!/\.cache\/wiki-repos/.test(s), 'wiki-sync must not keep a cache clone');
+  assert.ok(/git init/.test(s) && /git remote add origin/.test(s), 'the new-wiki fallback must remain');
+});
+
+test('cleanup recovery text names the files to discard, not the whole tree', () => {
+  const s = read('skills/cleanup/SKILL.md');
+  assert.ok(!/git checkout (-- )?\.(\s|\)|$)/m.test(s), 'cleanup must not offer a whole-tree checkout');
+  assert.ok(/git checkout -- "?<files>/.test(s), 'cleanup must offer `git checkout -- <files>`');
+});
+
+test('cleanup force-deletes a branch only after gh reports the PR MERGED, with the override prefix', () => {
+  const s = read('skills/cleanup/SKILL.md');
+  assert.ok(s.includes('gh pr view "$BRANCH" --json state -q .state'), 'cleanup must check the PR state of the branch');
+  assert.ok(s.includes('MERGED'), 'cleanup must branch on MERGED');
+  const forced = s.split('\n').filter((l) => /branch -D/.test(l));
+  assert.deepStrictEqual(forced.map((l) => l.trim()), ['ENVOY_OVERRIDE=1 git branch -D "$BRANCH"'],
+    'the only branch -D line must be the overridden one');
+  assert.ok(/AskUserQuestion/.test(s), 'a non-merged branch must stop and ask the user');
+});
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
