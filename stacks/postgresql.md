@@ -210,6 +210,18 @@ SELECT o.* FROM orders o JOIN temp_ids t ON o.id = t.id;
 - [ ] LIMIT used for large result sets
 - [ ] JSONB indexes exist for queried properties
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/*.sql`
+- `**/migrations/**`
+- `**/db/**`
+- `**/queries/**`
+- `**/pg_hba.conf`
+- `**/postgresql.conf`
+- `**/.pgpass`
+
 ## Resources
 
 - [PostgreSQL Documentation](https://www.postgresql.org/docs/)

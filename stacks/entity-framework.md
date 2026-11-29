@@ -286,6 +286,18 @@ var users = await _context.Users
 - [ ] Soft delete uses global query filters
 - [ ] Audit fields auto-populated
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/Migrations/**`
+- `**/*DbContext.cs`
+- `**/*Repository.cs`
+- `**/Repositories/**`
+- `**/Queries/**`
+- `**/*.sql`
+- `**/appsettings*.json`
+
 ## Resources
 
 - [EF Core Documentation](https://learn.microsoft.com/en-us/ef/core/)

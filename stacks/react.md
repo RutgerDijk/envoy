@@ -258,6 +258,24 @@ function App({ user }: { user: User }) {
 - [ ] Forms use controlled components
 - [ ] Accessibility attributes present (aria-*, role)
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/auth/**`
+- `**/AuthProvider.tsx`
+- `**/AuthContext.tsx`
+- `**/useAuth.ts`
+- `**/useAuth.tsx`
+- `**/session/**`
+- `**/ProtectedRoute.tsx`
+- `**/RequireAuth.tsx`
+- `**/guards/**`
+- `**/src/api/**`
+- `**/apiClient.ts`
+- `**/*Upload*.tsx`
+- `**/vite.config.*`
+
 ## Resources
 
 - [React Documentation](https://react.dev/)

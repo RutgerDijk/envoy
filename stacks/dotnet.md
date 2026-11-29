@@ -235,6 +235,25 @@ public async Task<List<UserDto>> GetUsersAsync(CancellationToken ct)
 - [ ] DTOs used for API responses (not entities)
 - [ ] Nullable reference types enabled and handled
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/Controllers/**`
+- `**/*Controller.cs`
+- `**/*Endpoints.cs`
+- `**/Program.cs`
+- `**/Startup.cs`
+- `**/Auth/**`
+- `**/Authentication/**`
+- `**/Authorization/**`
+- `**/Identity/**`
+- `**/Middleware/**`
+- `**/Migrations/**`
+- `**/appsettings*.json`
+- `**/web.config`
+- `**/*Upload*.cs`
+
 ## Resources
 
 - [.NET Documentation](https://learn.microsoft.com/en-us/dotnet/)

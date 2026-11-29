@@ -17,7 +17,9 @@ const CWD = process.cwd();
 const REPO_ROOT = process.env.ENVOY_REPO_ROOT || path.resolve(__dirname, '..', '..');
 const { validateFile } = require(path.join(REPO_ROOT, 'lib', 'validate-schema'));
 const { appendEvent } = require(path.join(REPO_ROOT, 'lib', 'ledger'));
-const { detectStacksFromDiff, anyFrontendStack } = require(path.join(REPO_ROOT, 'lib', 'stack-loader'));
+const {
+  detectStacksFromDiff, detectStacksCached, anyFrontendStack, sensitivePathGlobs, matchesSensitivePath,
+} = require(path.join(REPO_ROOT, 'lib', 'stack-loader'));
 
 function say(line) { process.stdout.write(`${line}\n`); }
 function banner(tier) { say(`## STATUS: ${tier}`); }
@@ -88,31 +90,38 @@ const RELEVANCE_MAX_DEPTH = 3;
 const RELEVANCE_FILE_CAP = 200;
 const SHA_RE = /^[0-9a-f]{4,64}$/i;
 
+// Files changed in baseSha..headSha, relative to the repo top level.
+// Throws with a one-line reason on a bad SHA, missing git or unknown range.
+// includeDeleted: false adds --diff-filter=d (drop deleted files).
+function changedFiles(handoff, { includeDeleted }) {
+  const { baseSha, headSha } = handoff;
+  // SHAs come from a file: validate before handing them to git so a
+  // value like "--output=x" can never be read as an option.
+  if (!SHA_RE.test(String(baseSha)) || !SHA_RE.test(String(headSha))) {
+    throw new Error('baseSha/headSha are not hex commit SHAs');
+  }
+  const gitOut = (args) => execFileSync('git', args, {
+    cwd: CWD, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024,
+  });
+  try {
+    const root = gitOut(['rev-parse', '--show-toplevel']).trim();
+    // -z: NUL-separated, unquoted paths (core.quotepath would otherwise
+    // escape non-ASCII names).
+    const filter = includeDeleted ? [] : ['--diff-filter=d'];
+    const names = gitOut(['diff', '-z', '--name-only', ...filter, `${baseSha}..${headSha}`]);
+    return { root, files: names.split('\0').filter(Boolean) };
+  } catch {
+    throw new Error('git unavailable or diff range unknown');
+  }
+}
+
 function printFileRelevance(handoff) {
   say('### File relevance');
   say('');
   try {
-    const { baseSha, headSha } = handoff;
-    // SHAs come from a file: validate before handing them to git so a
-    // value like "--output=x" can never be read as an option.
-    if (!SHA_RE.test(String(baseSha)) || !SHA_RE.test(String(headSha))) {
-      throw new Error('baseSha/headSha are not hex commit SHAs');
-    }
-    const gitOut = (args) => execFileSync('git', args, {
-      cwd: CWD, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024,
-    });
-    let root;
-    let names;
-    try {
-      root = gitOut(['rev-parse', '--show-toplevel']).trim();
-      // -z: NUL-separated, unquoted paths (core.quotepath would otherwise
-      // escape non-ASCII names). --diff-filter=d drops deleted files. Paths
-      // are relative to the repo top level, so resolve them against it.
-      names = gitOut(['diff', '-z', '--name-only', '--diff-filter=d', `${baseSha}..${headSha}`]);
-    } catch {
-      throw new Error('git unavailable or diff range unknown');
-    }
-    const changed = names.split('\0').filter(Boolean).map((rel) => path.join(root, rel));
+    // Paths are relative to the repo top level, so resolve them against it.
+    const { root, files } = changedFiles(handoff, { includeDeleted: false });
+    const changed = files.map((rel) => path.join(root, rel));
     if (changed.length === 0) throw new Error('no changed files in diff range');
 
     const { scoreTaskRelevance, formatForPrompt } = require(path.join(REPO_ROOT, 'lib', 'relevance-scorer'));
@@ -187,6 +196,34 @@ function printComplexity(handoff) {
   }
 }
 
+// ### Security — securitySensitive is true when any path changed in
+// baseSha..headSha (deleted ones included: removing an auth file is
+// sensitive too) matches a `## Sensitive Paths` glob of a candidate stack.
+// Candidates: repo-detected ∪ diff-detected ∪ security (always appended,
+// as the session-start convention does), so a changed .env or shell hook
+// counts in any repo. Fail closed: on any error the flag is true with a
+// one-line reason — running the security auditor when unsure is the safe
+// side. The STATUS banner is never touched.
+function computeSecuritySensitive(handoff, diffStacks) {
+  try {
+    const { files } = changedFiles(handoff, { includeDeleted: true });
+    let repoStacks = [];
+    try { repoStacks = detectStacksCached(CWD); } catch { repoStacks = []; }
+    const stacks = [...new Set([...repoStacks, ...diffStacks, 'security'])];
+    const globs = sensitivePathGlobs(stacks);
+    const hit = files.find((f) => matchesSensitivePath(f, globs));
+    return hit ? { value: true, reason: `${hit} matches a sensitive path glob` } : { value: false, reason: null };
+  } catch (err) {
+    return { value: true, reason: `could not be computed: ${err && err.message ? err.message : String(err)} — failing closed` };
+  }
+}
+
+function printSecurity(security) {
+  say('### Security');
+  say('');
+  say(`securitySensitive: ${security.value}${security.reason ? ` (${security.reason})` : ''}`);
+}
+
 function isGitRepo() {
   try {
     execSync('git rev-parse --git-dir', { cwd: CWD, stdio: 'ignore' });
@@ -253,6 +290,8 @@ function main() {
     frontendDetected = false;
   }
 
+  const security = computeSecuritySensitive(handoff, detectedStacks);
+
   writeJson('.envoy/active-skill.json', {
     $schemaVersion: '1',
     skill: 'review',
@@ -261,6 +300,7 @@ function main() {
     startedAt: nowIso(),
     pid: process.pid,
     frontendDetected,
+    securitySensitive: security.value,
     detectedStacks,
   });
   appendEvent(CWD, { type: 'skill-started', skill: 'review', issue: handoff.issueNumber });
@@ -278,6 +318,8 @@ function main() {
     if (tier !== 'fatal') {
       say('');
       printComplexity(handoff);
+      say('');
+      printSecurity(security);
       say('');
       printKnownPatterns(detectedStacks);
       say('');
@@ -303,6 +345,8 @@ function main() {
   }
   say('');
   printComplexity(handoff);
+  say('');
+  printSecurity(security);
   say('');
   printKnownPatterns(detectedStacks);
   say('');

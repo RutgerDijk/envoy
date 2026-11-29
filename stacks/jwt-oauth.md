@@ -277,6 +277,19 @@ options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
 - [ ] Refresh tokens stored securely
 - [ ] Clock skew configured appropriately
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/auth/**`
+- `**/identity/**`
+- `**/oauth/**`
+- `**/*jwt*`
+- `**/*token*`
+- `**/*oauth*`
+- `**/*oidc*`
+- `**/*claims*`
+
 ## Resources
 
 - [ASP.NET Core Authentication](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/)

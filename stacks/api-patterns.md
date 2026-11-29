@@ -362,6 +362,22 @@ public class CreateUserRequestValidator : AbstractValidator<CreateUserRequest>
 - [ ] Consistent error responses (ProblemDetails)
 - [ ] Route constraints used (e.g., `{id:int}`)
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/Controllers/**`
+- `**/*Controller.cs`
+- `**/*Controller.ts`
+- `**/*.controller.ts`
+- `**/*Endpoints.cs`
+- `**/endpoints/**`
+- `**/routes/**`
+- `**/api/**`
+- `**/middleware/**`
+- `**/upload*/**`
+- `**/*upload*`
+
 ## Resources
 
 - [ASP.NET Core Web API](https://learn.microsoft.com/en-us/aspnet/core/web-api/)

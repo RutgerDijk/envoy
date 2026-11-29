@@ -357,6 +357,17 @@ jobs:
 - [ ] Reusable workflows for common patterns
 - [ ] Path filters to avoid unnecessary runs
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `.github/workflows/**`
+- `.github/actions/**`
+- `**/action.yml`
+- `**/action.yaml`
+- `.github/dependabot.yml`
+- `.github/CODEOWNERS`
+
 ## Resources
 
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)

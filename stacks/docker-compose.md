@@ -312,6 +312,21 @@ COPY . .
 - [ ] Dependency layers cached in Dockerfile
 - [ ] Override file for development specifics
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/docker-compose*.yml`
+- `**/docker-compose*.yaml`
+- `**/compose*.yml`
+- `**/compose*.yaml`
+- `**/Dockerfile`
+- `**/Dockerfile.*`
+- `**/*.dockerfile`
+- `**/.dockerignore`
+- `**/docker-entrypoint*.sh`
+- `**/.env`
+
 ## Resources
 
 - [Docker Compose Documentation](https://docs.docker.com/compose/)
