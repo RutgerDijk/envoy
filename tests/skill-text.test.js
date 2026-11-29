@@ -18,6 +18,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 let passed = 0;
 let failed = 0;
@@ -35,6 +36,9 @@ function test(name, fn) {
 
 const REPO_ROOT = path.join(__dirname, '..');
 const DOLLAR_DIGIT = /\$\{?[0-9]/g;
+// `require('./lib/...')` resolves against the consumer repo's cwd, not the
+// plugin, and fails with MODULE_NOT_FOUND (#100 task-3).
+const CWD_LIB_REQUIRE = /require\(['"]\.\/lib\//g;
 
 function listMarkdown(dir) {
   const out = [];
@@ -52,12 +56,13 @@ function listMarkdown(dir) {
   return out;
 }
 
-// Returns one { file, line, match } per bare dollar-digit in the file.
-function scanFile(file) {
+// Returns one { file, line, match } per pattern hit in the file
+// (default pattern: bare dollar-digit).
+function scanFile(file, pattern = DOLLAR_DIGIT) {
   const hits = [];
   const lines = fs.readFileSync(file, 'utf8').split('\n');
   lines.forEach((text, i) => {
-    for (const m of text.matchAll(DOLLAR_DIGIT)) {
+    for (const m of text.matchAll(pattern)) {
       hits.push({ file, line: i + 1, match: m[0], text: text.trim() });
     }
   });
@@ -115,8 +120,74 @@ test('no skill or agent .md file carries a bare dollar-digit', () => {
   assert.ok(files.length > 0, 'expected markdown files under skills/ and agents/');
   assert.ok(files.some((f) => /[\\/]steps[\\/]/.test(f)), 'scan must include steps/ files');
   assert.ok(files.some((f) => /[\\/]layers[\\/]/.test(f)), 'scan must include layers/ files');
-  const hits = files.flatMap(scanFile);
+  const hits = files.flatMap((f) => scanFile(f));
   assert.strictEqual(hits.length, 0, `bare dollar-digit found:\n${formatHits(hits)}`);
+});
+
+// --- cwd-relative lib require (#100 task-3) --------------------------------
+
+test("fixture holding `require('./lib/x')` is flagged with file, line and match", () => {
+  const file = fixture("# Skill\n\n```bash\nnode -e \"require('./lib/x')\"\n```\n");
+  const hits = scanFile(file, CWD_LIB_REQUIRE);
+  assert.strictEqual(hits.length, 1, formatHits(hits));
+  assert.strictEqual(hits[0].file, file);
+  assert.strictEqual(hits[0].line, 4);
+  assert.strictEqual(hits[0].match, "require('./lib/");
+});
+
+test('fixture holding the double-quoted form is flagged', () => {
+  const hits = scanFile(fixture('const x = require("./lib/x.js");\n'), CWD_LIB_REQUIRE);
+  assert.strictEqual(hits.length, 1, formatHits(hits));
+});
+
+test('fixture requiring through ${CLAUDE_SKILL_DIR} passes', () => {
+  const hits = scanFile(fixture("require('${CLAUDE_SKILL_DIR}/../../lib/x')\n"), CWD_LIB_REQUIRE);
+  assert.deepStrictEqual(hits, []);
+});
+
+test('no skill or agent .md file requires ./lib/ from the consumer cwd', () => {
+  const files = [
+    ...listMarkdown(path.join(REPO_ROOT, 'skills')),
+    ...listMarkdown(path.join(REPO_ROOT, 'agents')),
+  ];
+  const hits = files.flatMap((f) => scanFile(f, CWD_LIB_REQUIRE));
+  assert.strictEqual(hits.length, 0, `cwd-relative lib require found:\n${formatHits(hits)}`);
+});
+
+const SKILL_DIR_REQUIRES = [
+  ['skills/finalize/SKILL.md', 'pr-size-check.js', 2],
+  ['skills/finalize/SKILL.md', 'main-drift.js', 1],
+  ['skills/visual-review/SKILL.md', 'dev-server', 3],
+  ['skills/review/layers/visual.md', 'dev-server', 1],
+];
+for (const [rel, mod, count] of SKILL_DIR_REQUIRES) {
+  test(`${rel} requires ${mod} through \${CLAUDE_SKILL_DIR}/../../lib (${count}x)`, () => {
+    const s = read(rel);
+    const needle = `require(${'X'}\${CLAUDE_SKILL_DIR}/../../lib/${mod}${'X'})`;
+    const re = new RegExp(needle.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/X/g, '[\'"]'), 'g');
+    const found = (s.match(re) || []).length;
+    assert.strictEqual(found, count, `expected ${count} require(s) of ${mod} via CLAUDE_SKILL_DIR, got ${found}`);
+  });
+}
+
+test('visual-review 1a one-liner loads lib/dev-server.js from a consumer cwd', () => {
+  const s = read('skills/visual-review/SKILL.md');
+  const line = s.split('\n').find((l) => l.startsWith('node -e') && l.includes('isAlreadyRunning'));
+  assert.ok(line, 'visual-review must hold the isAlreadyRunning one-liner');
+  const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-text-consumer-'));
+  tmpRoots.push(consumer);
+  const res = spawnSync('bash', ['-c', line], {
+    cwd: consumer,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      CLAUDE_SKILL_DIR: path.join(REPO_ROOT, 'skills', 'visual-review'),
+      TARGET_URL: 'http://127.0.0.1:1/',
+    },
+  });
+  assert.strictEqual(res.status, 0, `one-liner failed: ${res.stderr}`);
+  assert.ok(!/MODULE_NOT_FOUND/.test(res.stderr), res.stderr);
+  assert.strictEqual(res.stdout.trim(), 'false', `unexpected output: ${res.stdout} ${res.stderr}`);
 });
 
 // --- fixed call sites -------------------------------------------------------
