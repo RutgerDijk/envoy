@@ -62,11 +62,13 @@ Agent({
   3. Codebase pattern consistency (informed by retrieved context)
   4. Stack profile common mistakes
 
-  DO NOT check (GitHub CodeRabbit handles these on the PR):
-  - Style, naming, formatting
-  - Security basics
-  - Common language mistakes
-  - Performance anti-patterns
+  Do not check:
+  - Style, naming and formatting (Layer 0 work)
+  - Security (the security-audit agent covers it on a security-sensitive diff)
+
+  Report a finding only when it has a concrete case: an input or state
+  that produces a wrong result. A finding with no concrete case is not
+  reported.
 
   Tools allowed: Read, Grep, Glob ONLY (read-only review)
 
@@ -74,10 +76,11 @@ Agent({
   **Retrieval context:**
   - <file> (<score>) — <reason>
 
-  **Review findings:**
-  - Pass: <description>
-  - Concern: <file>:<line> — <description>
-  - Issue: <file>:<line> — <description>
+  **Review findings:** a JSON array in the finding shape of
+  lib/schemas/review-findings.json (source: code-reviewer). Each element
+  has exactly "file", "line" (integer >= 0), "claim" (the concrete case),
+  "what", "why", "fix", "ifSkipped" and "level" ("issue" | "concern" |
+  "note"). Output [] when nothing qualifies.
   `
 })
 ```
