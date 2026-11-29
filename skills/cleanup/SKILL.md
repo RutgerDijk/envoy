@@ -120,7 +120,7 @@ fi
 
 ### Step 6: Remove Worktree
 
-A forced worktree removal deletes untracked and modified files without a word. Check first, list what would be lost, and ask.
+A forced worktree removal deletes untracked and modified files without a word, and even a plain removal deletes ignored files. Check first, list what would be lost, and ask.
 
 **6a. Confirm the path is a removable worktree** (a registered worktree inside `$MAIN_REPO/.worktrees/`):
 ```bash
@@ -128,7 +128,7 @@ node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" removable "$MAIN_REPO" "$
 ```
 Exit 1 prints the reason. **STOP.** Do not remove anything and do not suggest a removal command; report the reason to the user.
 
-**6b. List uncommitted work:**
+**6b. List uncommitted work and ignored files** (ignored files print as `ignored: <path>`; re-creatable copies such as `.claude/`, `.envoy/` and `node_modules/` are left out):
 ```bash
 node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" changes "$WORKTREE_PATH"
 ```
@@ -138,8 +138,9 @@ A non-zero exit means git could not read the worktree: **STOP** and report the e
 ```bash
 git worktree remove "$WORKTREE_PATH"
 ```
+A non-zero exit (locked worktree, submodule, a file changed since 6b): **STOP** and report the git error. Never escalate to `--force` on your own, and do not continue to Step 7 — do not delete the branch.
 
-**6d. Uncommitted work (non-empty output):** **STOP.** Print the full list to the user, then ask through `AskUserQuestion`: "These uncommitted files in `$WORKTREE_PATH` will be deleted. Remove the worktree anyway?" with the options "Yes, delete them" and "No, keep the worktree".
+**6d. Uncommitted work (non-empty output):** **STOP.** Print the full list to the user, then ask through `AskUserQuestion`: "These uncommitted and ignored files in `$WORKTREE_PATH` will be deleted. Remove the worktree anyway?" with the options "Yes, delete them" and "No, keep the worktree".
 
 - **No** (or any answer other than an explicit yes): do not remove the worktree. **STOP cleanup here** — do not run Steps 7–10 (the branch is still checked out in the kept worktree). Tell the user to commit or move the files, then re-run cleanup.
 - **Yes:** only after the user says yes, force the removal. The git guard blocks a forced worktree removal; `ENVOY_OVERRIDE=1` is used here only because the user said yes to the list above:
