@@ -141,7 +141,7 @@ git worktree remove "$WORKTREE_PATH"
 
 **6d. Uncommitted work (non-empty output):** **STOP.** Print the full list to the user, then ask through `AskUserQuestion`: "These uncommitted files in `$WORKTREE_PATH` will be deleted. Remove the worktree anyway?" with the options "Yes, delete them" and "No, keep the worktree".
 
-- **No** (or any answer other than an explicit yes): do not remove the worktree. Skip Step 7 (the branch is still checked out there) and tell the user to commit or move the files, then re-run cleanup.
+- **No** (or any answer other than an explicit yes): do not remove the worktree. **STOP cleanup here** — do not run Steps 7–10 (the branch is still checked out in the kept worktree). Tell the user to commit or move the files, then re-run cleanup.
 - **Yes:** only after the user says yes, force the removal. The git guard blocks a forced worktree removal; `ENVOY_OVERRIDE=1` is used here only because the user said yes to the list above:
 ```bash
 ENVOY_OVERRIDE=1 git worktree remove --force "$WORKTREE_PATH"

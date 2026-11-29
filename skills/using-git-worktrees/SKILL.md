@@ -172,7 +172,7 @@ After merging the feature branch, remove the worktree. A forced worktree removal
 
 ```bash
 # From the main repo
-MAIN_REPO=$(git rev-parse --show-toplevel)
+MAIN_REPO=$(git worktree list --porcelain | sed -n 's/^worktree //p' | head -n 1)
 WORKTREE_PATH="$MAIN_REPO/.worktrees/<branch-name>"
 
 # 1. Only registered worktrees inside .worktrees/ may be removed (exit 1 prints the reason)
