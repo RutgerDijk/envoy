@@ -104,6 +104,48 @@ test('applySetup with null value means the file must not exist (no-op)', () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+section('Scenario setup: git repo + args (#101 task-4)');
+
+function gitOut(cwd, args) {
+  return spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout.trim();
+}
+
+test('applySetup with git:true commits files as the base and changes as a second commit', () => {
+  const tmp = mkTmp();
+  harness.applySetup(tmp, {
+    git: true,
+    files: { 'base.txt': 'base' },
+    changes: { 'lib/changed.js': 'x', 'tests/new file.js': 'y' },
+  });
+  assert.strictEqual(gitOut(tmp, ['rev-list', '--count', 'HEAD']), '2');
+  const changed = gitOut(tmp, ['diff', '--name-only', 'HEAD~1..HEAD']).split('\n').sort();
+  assert.deepStrictEqual(changed, ['lib/changed.js', 'tests/new file.js']);
+  assert.strictEqual(gitOut(tmp, ['status', '--porcelain']), '', 'working tree must be clean');
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('applySetup without git:true creates no repo', () => {
+  const tmp = mkTmp();
+  harness.applySetup(tmp, { files: { 'a.txt': 'a' } });
+  assert.ok(!fs.existsSync(path.join(tmp, '.git')));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('runPreflight forwards scenario args to preflight.js', () => {
+  const fakeRoot = mkTmp();
+  const skillDir = path.join(fakeRoot, 'skills', 'echo-skill');
+  fs.mkdirSync(skillDir, { recursive: true });
+  fs.writeFileSync(path.join(skillDir, 'preflight.js'),
+    "process.stdout.write('## STATUS: ok\\nARGS=' + JSON.stringify(process.argv.slice(2)) + '\\n');\n");
+  const sandbox = mkTmp();
+  const r = harness.runPreflight('echo-skill', sandbox, {}, ['--flag', 'HEAD~1'], fakeRoot);
+  assert.ok(r.stdout.includes('ARGS=["--flag","HEAD~1"]'), r.stdout);
+  const r2 = harness.runPreflight('echo-skill', sandbox, {}, undefined, fakeRoot);
+  assert.ok(r2.stdout.includes('ARGS=[]'), r2.stdout);
+  fs.rmSync(fakeRoot, { recursive: true, force: true });
+  fs.rmSync(sandbox, { recursive: true, force: true });
+});
+
 section('Expected assertions');
 
 test('assertStatus passes when expected matches actual', () => {
