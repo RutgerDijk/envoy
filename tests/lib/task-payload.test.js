@@ -200,6 +200,25 @@ test('throws on an unknown id in dependsOn and names it', () => {
   });
 });
 
+test('throws on repeated task ids and names the id', () => {
+  const list = [{ id: 'a' }, { id: 'b' }, { id: 'a' }];
+  assert.throws(() => orderByDependencies(list), (err) => {
+    assert.ok(/duplicate/i.test(err.message), err.message);
+    assert.ok(/\ba\b/.test(err.message), err.message);
+    assert.ok(!/\bb\b/.test(err.message.replace(/^[^:]*:/, '')), err.message);
+    return true;
+  });
+});
+
+test('throws on a self-dependency and names the id', () => {
+  const list = [{ id: 'x' }, { id: 'a', dependsOn: ['a'] }];
+  assert.throws(() => orderByDependencies(list), (err) => {
+    assert.ok(/cycle/i.test(err.message), err.message);
+    assert.ok(err.message.includes('a -> a'), err.message);
+    return true;
+  });
+});
+
 section('pickup prompts pass constraints and reviewFocus');
 
 const PROMPTS = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'pickup', 'steps', 'prompts.md'), 'utf8');

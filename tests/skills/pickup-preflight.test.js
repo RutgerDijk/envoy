@@ -179,6 +179,25 @@ test('out-of-order file matching the issue block -> no false drift warning after
   assert.ok(tasksBlock.indexOf('task-1: First') < tasksBlock.indexOf('task-2: Second'), out);
 });
 
+test('cyclic payload recovered from the issue -> fatal and no .envoy-tasks file written', () => {
+  const dir = makeTmpDir();
+  const { renderEmbeddedBlock } = require(path.join(REPO_ROOT, 'lib', 'tasks-embed'));
+  const bodyFile = path.join(dir, 'issue-body.md');
+  fs.writeFileSync(bodyFile, 'Issue\n\n' + renderEmbeddedBlock({
+    $schemaVersion: '1',
+    issueNumber: 45,
+    tasks: [
+      { id: 'task-1', title: 'One', files: ['a.js'], acceptance: ['ok'], dependsOn: ['task-2'] },
+      { id: 'task-2', title: 'Two', files: ['b.js'], acceptance: ['ok'], dependsOn: ['task-1'] },
+    ],
+  }));
+  const { status, out } = runPreflight(dir, { ENVOY_ISSUE_NUMBER: '45', ENVOY_ISSUE_BODY_FILE: bodyFile });
+  assert.strictEqual(status, 'fatal', out);
+  assert.ok(/cycle/i.test(out) && out.includes('task-1') && out.includes('task-2'), out);
+  assert.ok(!fs.existsSync(path.join(dir, '.envoy-tasks', '45.json')), 'no tasks file materialized');
+  assert.ok(!fs.existsSync(path.join(dir, '.envoy', 'pickup', 'session.json')), 'no session on fatal');
+});
+
 test('--init-scratchpad with a cyclic payload -> not created, names the ids', () => {
   const dir = makeTmpDir();
   writePayload(dir, 43, [
