@@ -58,6 +58,8 @@ function getPendingPath(root) {
 
 function appendPending(cwd, filePath) {
   try {
+    // Nothing would ever clear the file while stop-verify is off.
+    if (!require('./hook-runner').shouldRun('stop-verify')) return;
     const root = getProjectRoot(cwd);
     const pendingPath = getPendingPath(root);
     fs.mkdirSync(path.dirname(pendingPath), { recursive: true });

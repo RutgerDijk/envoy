@@ -167,6 +167,7 @@ function run(rawInput) {
     appendObserveLog(root, {
       ts: new Date().toISOString(),
       hook: 'stop-verify',
+      gate: 'stop-verify',
       kind: 'would-block',
       command,
       files,
