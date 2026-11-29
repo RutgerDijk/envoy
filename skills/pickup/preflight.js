@@ -405,6 +405,65 @@ function gitText(args) {
   return execFileSync('git', args, { cwd: CWD, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
+// Runner for the affected command, executed as `node -e AFFECTED_RUNNER --
+// <cmd> <timeoutMs>` (`--` so node never reads <cmd> as its own option) under spawnSync so the check stays synchronous.
+// spawnSync cannot start a process group, so the runner does it: the
+// command runs detached (its own process group), and the WHOLE group is
+// killed on timeout, when the runner is told to stop, and once the command
+// exits (leftover workers would otherwise hold the output pipes open and
+// keep running as orphans). The outcome is the last stderr line, a
+// RESULT_MARKER line with JSON. POSIX only: on Windows the group kill is a
+// no-op and only the shell is stopped.
+const RESULT_MARKER = '<<ENVOY_AFFECTED_RESULT ';
+const AFFECTED_RUNNER = `
+const { spawn } = require('child_process');
+const [cmd, ms] = process.argv.slice(1);
+const child = spawn(cmd, { shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+child.stdout.pipe(process.stdout);
+child.stderr.pipe(process.stderr);
+let timedOut = false, result = null, done = false;
+const killGroup = (sig) => { try { process.kill(-child.pid, sig); } catch (_) {} };
+const finish = () => {
+  if (done) return; done = true;
+  process.stderr.write('\\n${RESULT_MARKER}' + JSON.stringify({ timedOut, ...result }) + '>>\\n', () => process.exit(0));
+};
+const timer = setTimeout(() => { timedOut = true; killGroup('SIGTERM'); setTimeout(() => killGroup('SIGKILL'), 1000).unref(); }, Number(ms));
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { killGroup('SIGKILL'); process.exit(143); });
+child.on('error', (err) => { result = { error: err.message }; clearTimeout(timer); finish(); });
+child.on('exit', (status, signal) => {
+  clearTimeout(timer);
+  result = { status, signal };
+  killGroup('SIGKILL');
+  child.on('close', finish);
+  setTimeout(finish, 2000).unref();
+});
+`;
+
+// Runs the built affected command. Returns {output, failure|null}.
+function runAffectedCommand(cmd, cwd, timeoutMs) {
+  // maxBuffer: output over 64 MB fails closed on purpose — spawnSync stops
+  // with ENOBUFS (the runner then kills the group) and the check is fatal,
+  // never a pass on truncated output. The outer timeout is a backstop only.
+  const r = spawnSync(process.execPath, ['-e', AFFECTED_RUNNER, '--', cmd, String(timeoutMs)], {
+    cwd, encoding: 'utf8', timeout: timeoutMs + 15000, maxBuffer: 64 * 1024 * 1024,
+  });
+  let stderr = r.stderr || '';
+  let result = null;
+  const at = stderr.lastIndexOf(`\n${RESULT_MARKER}`);
+  if (at !== -1) {
+    try { result = JSON.parse(stderr.slice(at + RESULT_MARKER.length + 1).replace(/>>\s*$/, '')); } catch { result = null; }
+    stderr = stderr.slice(0, at);
+  }
+  const output = `${r.stdout || ''}${stderr}`;
+  let failure = null;
+  if (r.error) failure = `could not complete (${r.error.code || r.error.message})`;
+  else if (!result) failure = 'could not complete (no result from the runner)';
+  else if (result.timedOut) failure = `timed out after ${timeoutMs} ms`;
+  else if (result.error) failure = `could not start (${result.error})`;
+  else if (result.status !== 0) failure = `exited ${result.status === null ? `on signal ${result.signal}` : result.status}`;
+  return { output, failure };
+}
+
 function tailLines(text, n) {
   const lines = String(text || '').replace(/\s+$/, '').split('\n');
   return lines.slice(-n).join('\n');
@@ -449,14 +508,8 @@ function verifyAffected(rev) {
     return 0;
   }
 
-  const r = spawnSync(cmd, {
-    shell: true, cwd: top, encoding: 'utf8',
-    timeout: affectedTimeoutMs(), maxBuffer: 64 * 1024 * 1024,
-  });
-  const output = `${r.stdout || ''}${r.stderr || ''}`;
-  const failure = r.error
-    ? (r.error.code === 'ETIMEDOUT' ? `timed out after ${affectedTimeoutMs()} ms` : `could not complete (${r.error.code || r.error.message})`)
-    : (r.status !== 0 ? `exited ${r.status === null ? `on signal ${r.signal}` : r.status}` : null);
+  const timeoutMs = affectedTimeoutMs();
+  const { output, failure } = runAffectedCommand(cmd, top, timeoutMs);
 
   banner(failure ? 'fatal' : 'ok');
   for (const w of warnings) say(`WARNING: ${w}`);
