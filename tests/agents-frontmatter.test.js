@@ -89,7 +89,69 @@ test('security-audit.md says review Layer 1 dispatches it on securitySensitive',
 test('security-audit.md scopes the audit to the diff and the code it reaches', () => {
   assert.ok(/\bdiff\b/i.test(securityText), 'must scope the audit to the diff');
   assert.ok(/baseSha/.test(securityText) && /headSha/.test(securityText), 'must name the baseSha..headSha range');
-  assert.ok(/not the whole repo/i.test(securityText), 'must say it does not audit the whole repo');
+  assert.ok(
+    /(do not|does not|never|not)\s+(audit|review)?\s*(the\s+)?(whole|entire|rest of the)\s+(repo|repository|codebase)/i.test(securityText),
+    'must say it does not audit the whole repository'
+  );
+  assert.ok(/callers|callees|code (the changed lines|it) reach/i.test(securityText), 'must extend scope to code the diff reaches');
+});
+
+test('security-audit.md says the agent is read-only', () => {
+  assert.ok(/read-only/i.test(securityText), 'must state the agent is read-only');
+  assert.ok(/do not edit files/i.test(securityText), 'must forbid editing files');
+  assert.ok(/run the application/i.test(securityText), 'must forbid running the application');
+  assert.ok(/network calls/i.test(securityText), 'must forbid network calls');
+});
+
+function levelDefinition(level) {
+  // A level is defined on its own bullet: - `"<level>"` — <definition>, up to the next bullet or blank line.
+  const re = new RegExp('^\\s*-\\s*`"' + level + '"`([\\s\\S]*?)(?=^\\s*-\\s|^\\s*$)', 'm');
+  const m = securityText.match(re);
+  return m ? m[1] : '';
+}
+
+for (const level of ['issue', 'concern', 'note']) {
+  test(`security-audit.md level "${level}" requires all four parts`, () => {
+    const def = levelDefinition(level);
+    assert.ok(def, `must define level "${level}" on its own bullet`);
+    assert.ok(/\bactor\b/i.test(def), `"${level}" definition must name the actor`);
+    assert.ok(/\bcontrol\b/i.test(def), `"${level}" definition must name the control`);
+    assert.ok(/trust boundary/i.test(def), `"${level}" definition must name the trust boundary`);
+    assert.ok(/\bresult\b/i.test(def), `"${level}" definition must name the result`);
+  });
+}
+
+test('security-audit.md never suggests a part of a finding may be missing', () => {
+  assert.ok(!/one of the (four )?parts (depends|may|can|is optional)/i.test(securityText), 'no level may permit a missing part');
+  assert.ok(/outside the diff/i.test(levelDefinition('concern')), '"concern" must tie exploitability to configuration outside the diff');
+  assert.ok(/low impact/i.test(levelDefinition('note')), '"note" must say what low impact means');
+});
+
+test('security-audit.md JSON example is a valid findings array', () => {
+  const m = securityText.match(/```json\r?\n([\s\S]*?)\r?\n```/);
+  assert.ok(m, 'must carry a fenced ```json example');
+  const arr = JSON.parse(m[1]);
+  assert.ok(Array.isArray(arr) && arr.length > 0, 'example must be a non-empty array');
+  const FIELDS = ['claim', 'file', 'fix', 'ifSkipped', 'level', 'line', 'what', 'why'];
+  arr.forEach((f, i) => {
+    assert.deepStrictEqual(Object.keys(f).sort(), FIELDS, `example[${i}] must have exactly the eight fields`);
+    assert.ok(Number.isInteger(f.line) && f.line >= 0, `example[${i}].line must be an integer >= 0`);
+    assert.ok(['issue', 'concern', 'note'].includes(f.level), `example[${i}].level must be issue|concern|note`);
+  });
+  const { validate } = require('../lib/validate-schema.js');
+  const doc = {
+    $schemaVersion: '1',
+    issueNumber: 1,
+    branch: 'example',
+    pass: 1,
+    findings: arr.map((f, i) => ({ id: `security-audit-1-${i + 1}`, source: 'security-audit', resolution: 'open', ...f })),
+  };
+  const { valid, errors } = validate('review-findings', doc);
+  assert.ok(valid, `example must validate against review-findings: ${JSON.stringify(errors)}`);
+});
+
+test('security-audit.md Control definition names a control by its absence or failure', () => {
+  assert.ok(!/a secret kept in the secret store/i.test(securityText), 'reword "a secret kept in the secret store" as a control that fails');
 });
 
 test('security-audit.md names the four parts of a finding', () => {
