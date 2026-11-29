@@ -364,11 +364,12 @@ the user for it in the same question when the refuter gave none. The
 finding is then resolved by the rules below, like every other confirmed
 finding.
 
-Before the first fix commit, note the commit Layer 1 fixes start from; the
-0.5 re-run below diffs from it:
+Before the first fix commit, write the commit Layer 1 fixes start from to a
+file (shell variables do not carry over between Bash calls); the 0.5 re-run
+and the handoff's `layer1Committed` read it:
 
 ```bash
-L1_BASE=$(git rev-parse HEAD)
+git rev-parse HEAD > .envoy/review/l1-base
 ```
 
 **2. Confirmed `floor` — fix it, no question.** A confirmed `floor` finding
@@ -392,11 +393,12 @@ the finding's file:line, claim and fix, and two options:
 - "Fix it (Recommended)" — fix, commit and run
   `$FINDINGS_CLI resolve . <id> <sha>` as for floor.
 - "Waive it" — the user gives a reason specific to this change (why this
-  defect is acceptable in this diff, not a general "low priority"). Store
-  the user's reason as given:
+  defect is acceptable in this diff, not a general "low priority"). The
+  reason passed to `waive` is the user's own answer text, quoted as given:
+  never agent-written, never reworded or summarised by the agent:
 
 ```bash
-$FINDINGS_CLI waive . <id> "<the user's reason>"
+$FINDINGS_CLI waive . <id> "<the user's answer text>"
 ```
 
 Only the user grants a waiver. The agent never waives on its own: not to
@@ -427,9 +429,8 @@ a finding is still open; name it in the Layer 1 result.
 When Layer 1 fixes introduce new code, re-run cleanup but **scoped to files changed by Layer 1 fixes only**. Same five categories, same order, same test-after-each rule. This prevents review fixes from introducing new slop.
 
 ```bash
-# Get files changed by all Layer 1 fix commits (<L1_BASE> is the SHA noted
-# before the first fix; shell variables do not carry over between calls)
-L1_FILES=$(git diff --name-only <L1_BASE>..HEAD)
+# Get files changed by all Layer 1 fix commits (base written before the first fix)
+L1_FILES=$(git diff --name-only "$(cat .envoy/review/l1-base)"..HEAD)
 ```
 
 Run the cleanup agent again with the diff scoped to these files. Commit messages use the same pattern but this pass appears as "0.5 re-run" in the report.

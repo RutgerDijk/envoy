@@ -19,7 +19,6 @@ allowed-tools:
   - AskUserQuestion
   - WebFetch
 model: opus
-context: fork
 ---
 
 ## Briefing
@@ -230,31 +229,43 @@ only the handoff. So on Trivial tier, set `testsLayerStatus = 'skipped'`
 with the reason below *without running the layer* — never omit the entry
 and never invent a `'passed'` you didn't check.
 
-**Layer 1 status is computed, not asserted.** Run the findings CLI once,
-after Layer 1 has resolved its findings (expand `$FINDINGS_CLI` to the full
-command):
+**Layer 1 status is computed, not asserted.** Two facts about Layer 1 come
+first:
+
+- `layer1Ran` — `true` when Layer 1 (`layers/ai-review.md`) ran in this
+  review; `false` when the tier skipped it (Trivial) or `--quick` was set.
+- `layer1Committed` — `true` when Layer 1 made at least one fix commit:
+  `.envoy/review/l1-base` exists (Apply Fixes writes it before the first
+  fix) and `git rev-list --count "$(cat .envoy/review/l1-base)"..HEAD` is
+  greater than 0. Otherwise `false`.
+
+Run `init` only when `layer1Ran` is `false`, to start an empty pass so the
+status below is still computed. Never run `init` after Layer 1 ran: it
+starts a new pass and drops that pass's findings.
 
 ```bash
-$FINDINGS_CLI status .
-```
-
-Its first word (`approved` or `changes-required`) is `findingsStatus`. Its
-count lines (`open`, `fixed`, `waived`, `rejected`, `reported`,
-`needs_validation`) are `findingsCounts`. The Layer 1 row of the report and
-the handoff's Layer 1 entry both come from this same command's output:
-`findings` is the total of the counts, `waived` and `rejected` are those
-counts. Never type `approved` yourself.
-
-When Layer 1 did not run (Trivial tier or `--quick`), start an empty pass
-first, then read the status the same way, so the value is still computed:
-
-```bash
+# only when layer1Ran is false
 $FINDINGS_CLI init . --issue <issue> --branch <branch>
+```
+
+`init` carries only rejected and waived findings forward, so the status is
+then `approved` with those counts and the Layer 1 entry is `'skipped'`.
+
+Then run the findings CLI once (expand `$FINDINGS_CLI` to the full
+command) and keep its output as `statusOutput`:
+
+```bash
 $FINDINGS_CLI status .
 ```
 
-`init` carries only rejected and waived findings forward, so this prints
-`approved` with those counts; the Layer 1 entry is then `'skipped'`.
+`findingsStatus` and `findingsCounts` both come from this one output, so
+the Layer 1 row of the report and the handoff's Layer 1 entry come from the
+same command: `findingsStatus` is the first line; `findingsCounts` are the
+`open`, `fixed`, `waived`, `rejected`, `reported` and `needs_validation`
+lines. `findings` is the total of the counts; `waived` and `rejected` are
+those counts. If the first word is not `approved` or `changes-required`
+(for example the CLI printed an error), stop and report the output; do not
+write the handoff. Never type `approved` yourself.
 
 Every layer's status is a **named variable set by that layer when it ran**
 — `'passed'`, `'fixed'`, `'skipped'`, or `'failed'` (the enum the schema
@@ -266,9 +277,18 @@ decision. A layer that did not run for this tier is `'skipped'`.
 // Set by each layer as it completes — never hardcode a status here.
 const lintStatus     = /* Layer 0    */ 'passed';
 const cleanupStatus  = /* Layer 0.5  */ 'fixed';
-// Layer 1: findingsStatus / findingsCounts from `$FINDINGS_CLI status .`
-// (see above; after init when Layer 1 did not run). changes-required →
-// 'failed'; approved → 'fixed' when Layer 1 committed fixes, else 'passed'.
+// Layer 1: parse the one `$FINDINGS_CLI status .` output (statusOutput, above).
+const [findingsStatus, ...countLines] = statusOutput.trim().split('\n');
+if (!['approved', 'changes-required'].includes(findingsStatus)) {
+  throw new Error(`findings status not readable: ${statusOutput}`); // stop: no handoff
+}
+const findingsCounts = {};
+for (const line of countLines) {
+  const m = line.match(/^(\w+): (\d+)$/);
+  if (m) findingsCounts[m[1]] = Number(m[2]);
+}
+// changes-required → 'failed'; approved → 'fixed' when Layer 1 committed
+// fixes, else 'passed'. layer1Ran / layer1Committed: see above.
 const aiReviewStatus = !layer1Ran ? 'skipped'
   : findingsStatus === 'changes-required' ? 'failed'
   : layer1Committed ? 'fixed' : 'passed';

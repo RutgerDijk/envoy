@@ -46,7 +46,7 @@ skills/<name>/
 - `allowed-tools:` — pins the skill's tool surface
 - `paths:` — glob for path-scoped activation (`docs/wiki/**`, etc.)
 - `model:` / `effort:` — optional per-skill tuning
-- `context: fork` — forks the conversation for pure task-shaped skills (review). Skip for skills with user-approval pauses (pickup). Finalize does not fork: it waits through background Bash (`lib/pr-poll.js` with `run_in_background`), and waking up when that call exits only works reliably in the main session.
+- `context: fork` — forks the conversation for pure task-shaped skills with no user pauses. Skip for skills with user-approval pauses (pickup). Review does not fork: Layer 1 asks the user through AskUserQuestion (reflex waivers, needs_validation findings), and a forked context may not reach the user. Finalize does not fork: it waits through background Bash (`lib/pr-poll.js` with `run_in_background`), and waking up when that call exits only works reliably in the main session.
 
 (No `hooks:` frontmatter — enforcement is registered once at the plugin level; see **Enforcement** above.)
 
