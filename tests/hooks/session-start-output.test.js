@@ -72,8 +72,21 @@ test('additionalContext carries the bootstrap content', () => {
   const parsed = JSON.parse(runHook());
   const ctx = parsed.hookSpecificOutput.additionalContext;
   assert.strictEqual(typeof ctx, 'string');
-  assert.ok(ctx.includes('EXTREMELY_IMPORTANT'), 'bootstrap wrapper must be present');
   assert.ok(ctx.includes('Envoy'), 'bootstrap must mention Envoy');
+});
+
+test('additionalContext is plain context: no <EXTREMELY_IMPORTANT> wrapper', () => {
+  const parsed = JSON.parse(runHook());
+  const ctx = parsed.hookSpecificOutput.additionalContext;
+  assert.ok(!ctx.includes('EXTREMELY_IMPORTANT'), 'shouting wrapper must be gone');
+});
+
+test('additionalContext keeps the routing table and the stack section', () => {
+  const parsed = JSON.parse(runHook());
+  const ctx = parsed.hookSpecificOutput.additionalContext;
+  assert.ok(/^pickup: /m.test(ctx), 'routing table row for pickup missing');
+  assert.ok(/^review: /m.test(ctx), 'routing table row for review missing');
+  assert.ok(ctx.includes('stacks/'), 'stack section missing');
 });
 
 test('output stays lean (<=2000 bytes) when there is no active workflow', () => {

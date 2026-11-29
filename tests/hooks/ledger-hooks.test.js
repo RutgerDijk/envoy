@@ -140,6 +140,7 @@ test('seeded ledger → additionalContext carries the tail + framing', () => {
     assert.ok(/Recent workflow record/.test(ctx), 'framing header missing');
     assert.ok(/trust/i.test(ctx), 'trust-the-record framing missing');
     assert.ok(ctx.includes('pickup-marker-abc'), 'seeded tail event missing from context');
+    assert.ok(!ctx.includes('EXTREMELY_IMPORTANT'), 'shouting wrapper must be gone');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -153,7 +154,8 @@ test('no ledger → output is still valid JSON and unchanged (no framing)', () =
     assert.strictEqual(parsed.hookSpecificOutput.hookEventName, 'SessionStart');
     const ctx = parsed.hookSpecificOutput.additionalContext;
     assert.ok(!/Recent workflow record/.test(ctx), 'framing must be absent when no ledger exists');
-    assert.ok(ctx.includes('EXTREMELY_IMPORTANT'), 'bootstrap wrapper must still be present');
+    assert.ok(!ctx.includes('EXTREMELY_IMPORTANT'), 'shouting wrapper must be gone');
+    assert.ok(/^pickup: /m.test(ctx), 'routing table must still be present');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
