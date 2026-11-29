@@ -107,6 +107,75 @@ test('the residue check runs before Step 6 removes the worktree, not after', () 
   );
 });
 
+section('worktree removal: list uncommitted work, ask, force only after yes (#100 task-7)');
+
+const SKILLS_DIR = path.join(REPO_ROOT, 'skills');
+const WT_SKILL = path.join(SKILLS_DIR, 'using-git-worktrees', 'SKILL.md');
+const wtMd = fs.readFileSync(WT_SKILL, 'utf8');
+const CHANGES_CMD = 'node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" changes';
+const REMOVABLE_CMD = 'node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" removable';
+
+function walk(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]
+  );
+}
+
+const cleanupStep6 = md.slice(md.indexOf('### Step 6: Remove Worktree'), md.indexOf('### Step 7'));
+
+for (const [label, body, fullMd] of [
+  ['cleanup Step 6', cleanupStep6, md],
+  ['using-git-worktrees', wtMd, wtMd],
+]) {
+  test(`${label}: checks the path is removable and lists uncommitted work through the plugin CLI`, () => {
+    assert.ok(body.includes(REMOVABLE_CMD), `expected ${REMOVABLE_CMD}`);
+    assert.ok(body.includes(CHANGES_CMD), `expected ${CHANGES_CMD}`);
+  });
+
+  test(`${label}: a non-empty list stops and asks through AskUserQuestion`, () => {
+    assert.ok(/AskUserQuestion/.test(body), 'expected an AskUserQuestion stop before --force');
+    assert.ok(/\bstop\b/i.test(body), 'expected an explicit stop when the list is not empty');
+  });
+
+  test(`${label}: clean worktree is removed without --force`, () => {
+    assert.ok(/git worktree remove "\$WORKTREE_PATH"(?!\S)/.test(body), 'expected a plain git worktree remove "$WORKTREE_PATH"');
+  });
+
+  test(`${label}: --force appears only after an explicit yes, with the guard override`, () => {
+    const lines = fullMd.split('\n').filter((l) => /worktree remove (--force|-f)\b/.test(l));
+    assert.ok(lines.length >= 1, 'expected one after-yes --force line');
+    for (const l of lines) {
+      assert.ok(
+        /^ENVOY_OVERRIDE=1 git worktree remove --force "\$WORKTREE_PATH"$/.test(l.trim()),
+        `--force line must be the after-yes override form, got: ${l.trim()}`
+      );
+    }
+    const forceIdx = body.indexOf('ENVOY_OVERRIDE=1 git worktree remove --force');
+    const askIdx = body.indexOf('AskUserQuestion');
+    assert.ok(askIdx !== -1 && askIdx < forceIdx, 'the question must come before the --force command');
+    assert.ok(/only (after|if|when) the user (says|answers|answered|said) yes/i.test(body), 'expected an only-after-yes condition');
+  });
+}
+
+test('cleanup allows the AskUserQuestion tool', () => {
+  const fm = md.split('---')[1];
+  assert.ok(/-\s+AskUserQuestion/.test(fm), 'cleanup allowed-tools must include AskUserQuestion');
+});
+
+test('no skill file runs worktree remove --force outside the after-yes override form', () => {
+  for (const f of walk(SKILLS_DIR)) {
+    if (!/\.(md|js|json)$/.test(f)) continue;
+    for (const l of fs.readFileSync(f, 'utf8').split('\n')) {
+      if (/worktree remove (--force|-f)\b/.test(l)) {
+        assert.ok(
+          l.trim().startsWith('ENVOY_OVERRIDE=1 git worktree remove --force'),
+          `${path.relative(REPO_ROOT, f)}: ${l.trim()}`
+        );
+      }
+    }
+  }
+});
+
 section('Summary');
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed === 0 ? 0 : 1);
