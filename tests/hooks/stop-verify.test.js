@@ -131,8 +131,9 @@ const PENDING = path.join('.envoy', 'stop-verify', 'pending.txt');
 function pending(dir) {
   const p = path.join(dir, PENDING);
   if (!fs.existsSync(p)) return [];
-  return fs.readFileSync(p, 'utf8').split('\n').filter(Boolean);
+  return fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 }
+const LAST_FAIL = path.join('.envoy', 'stop-verify', 'last-fail.json');
 
 process.stdout.write('\n\x1b[1mregistration\x1b[0m\n');
 
@@ -169,6 +170,25 @@ test('post-edit-accumulator records every Edit/Write path (any extension) in the
   const p = pending(dir).map((f) => path.basename(f));
   assert.ok(p.includes('a.js'), p.join(','));
   assert.ok(p.includes('README.md'), p.join(','));
+});
+
+test('edit inside a nested worktree (own .git file) -> entry goes to the nested root, not the cwd root', () => {
+  const dir = makeRepo();
+  const wt = path.join(dir, '.worktrees', 'wt');
+  write(wt, '.git', 'gitdir: /nonexistent/worktrees/wt\n');
+  write(wt, 'src/x.js', 'x\n');
+  hook('post-edit-accumulator', dir, { tool_name: 'Edit', cwd: dir, tool_input: { file_path: path.join(wt, 'src/x.js') } });
+  assert.deepStrictEqual(pending(dir), [], 'main root pending must stay empty');
+  assert.deepStrictEqual(pending(wt).map((f) => path.basename(f)), ['x.js']);
+});
+
+test('edited file outside any git repo -> entry falls back to the cwd root', () => {
+  const dir = makeRepo();
+  const outside = makeTmpDir();
+  write(outside, 'y.js', 'y\n');
+  hook('post-edit-accumulator', dir, { tool_name: 'Edit', cwd: dir, tool_input: { file_path: path.join(outside, 'y.js') } });
+  assert.ok(!fs.existsSync(path.join(outside, '.envoy')), 'must not create .envoy next to a stray file');
+  assert.strictEqual(pending(dir).length, 1);
 });
 
 test('deleting the stop-batch-lint accumulator file does not hide edits from stop-verify', () => {
@@ -236,9 +256,113 @@ test('fail keeps pending; the next Stop re-checks', () => {
   stop(dir);
   assert.strictEqual(pending(dir).length, 1, 'pending must survive a failure');
   fs.rmSync(path.join(dir, 'FAIL'));
+  // the fix is an edit: new size/mtime, so the fingerprint changes
+  write(dir, 'src/a.js', 'a fixed\n');
+  edit(dir, 'src/a.js');
   assert.strictEqual(stop(dir).code, 0);
   assert.strictEqual(runs(dir).length, 2, 'second Stop must re-run');
   assert.deepStrictEqual(pending(dir), [], 'pass clears pending');
+  assert.ok(!fs.existsSync(path.join(dir, LAST_FAIL)), 'pass clears last-fail.json');
+});
+
+test('known failure is not re-run: same fingerprint -> no run, no new log line (both modes)', () => {
+  const dir = makeRepo();
+  write(dir, 'FAIL', '');
+  edit(dir, 'src/a.js');
+  assert.strictEqual(stop(dir).code, 0);
+  assert.strictEqual(runs(dir).length, 1);
+  assert.ok(fs.existsSync(path.join(dir, LAST_FAIL)), 'fingerprint stored on fail');
+  assert.strictEqual(stop(dir).code, 0);
+  assert.strictEqual(stop(dir, { ENVOY_HOOK_PROFILE: 'strict' }).code, 0, 'strict also skips a known failure');
+  assert.strictEqual(runs(dir).length, 1, 'unchanged failing set must not re-run');
+  assert.strictEqual(observeLog(dir).length, 1, 'no new log line');
+  assert.strictEqual(pending(dir).length, 1, 'pending kept');
+  // touch the file (new mtime) -> runs again
+  const later = new Date(Date.now() + 5000);
+  fs.utimesSync(path.join(dir, 'src/a.js'), later, later);
+  assert.strictEqual(stop(dir, { ENVOY_HOOK_PROFILE: 'strict' }).code, 2);
+  assert.strictEqual(runs(dir).length, 2);
+  assert.strictEqual(observeLog(dir).length, 2);
+});
+
+test('race: an entry appended to pending.txt during the run survives a pass (partial clear)', () => {
+  const dir = makeRepo('# P\n\n## Test Command\n\naffected: node appender.js\n');
+  write(dir, 'src/b.js', 'b\n');
+  write(dir, 'appender.js', [
+    "const fs = require('fs'); const path = require('path');",
+    "fs.appendFileSync('runs.jsonl', JSON.stringify(process.argv.slice(2)) + '\\n');",
+    "const p = path.join('.envoy', 'stop-verify', 'pending.txt');",
+    "fs.mkdirSync(path.dirname(p), { recursive: true });",
+    "fs.appendFileSync(p, JSON.stringify(path.join(process.cwd(), 'src/b.js')) + '\\n');",
+    '',
+  ].join('\n'));
+  edit(dir, 'src/a.js');
+  assert.strictEqual(stop(dir).code, 0);
+  assert.deepStrictEqual(runs(dir), [['src/a.js']]);
+  const left = pending(dir).map((f) => path.basename(f));
+  assert.deepStrictEqual(left, ['b.js'], 'checked entry cleared, the new one kept');
+  const leftovers = fs.readdirSync(path.join(dir, '.envoy', 'stop-verify')).filter((f) => /^pending\.\d+\.txt$/.test(f));
+  assert.deepStrictEqual(leftovers, [], 'working copy removed');
+});
+
+test('a stale pending.<pid>.txt from a dead run is merged in', () => {
+  const dir = makeRepo();
+  const deadPid = spawnSync(process.execPath, ['-e', '']).pid;
+  write(dir, path.join('.envoy', 'stop-verify', `pending.${deadPid}.txt`), JSON.stringify(path.join(dir, 'src/a.js')) + '\n');
+  assert.strictEqual(stop(dir).code, 0);
+  assert.deepStrictEqual(runs(dir), [['src/a.js']]);
+  assert.ok(!fs.existsSync(path.join(dir, '.envoy', 'stop-verify', `pending.${deadPid}.txt`)));
+});
+
+test('strict + ENVOY_OVERRIDE -> not blocked, override record logged, exit 0', () => {
+  const dir = makeRepo();
+  write(dir, 'FAIL', '');
+  edit(dir, 'src/a.js');
+  const r = stop(dir, { ENVOY_HOOK_PROFILE: 'strict', ENVOY_OVERRIDE: '1' });
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.strictEqual(runs(dir).length, 1);
+  const log = observeLog(dir);
+  assert.ok(log.some((x) => x.kind === 'override' && x.hook === 'stop-verify'), JSON.stringify(log));
+});
+
+test('strict + ENVOY_OVERRIDE=0 -> still blocks (falsy string means off)', () => {
+  const dir = makeRepo();
+  write(dir, 'FAIL', '');
+  edit(dir, 'src/a.js');
+  assert.strictEqual(stop(dir, { ENVOY_HOOK_PROFILE: 'strict', ENVOY_OVERRIDE: '0' }).code, 2);
+});
+
+test('symlink pointing outside the root is dropped', () => {
+  const dir = makeRepo();
+  const outside = makeTmpDir();
+  write(outside, 'x.js', 'x\n');
+  fs.symlinkSync(path.join(outside, 'x.js'), path.join(dir, 'src', 'link.js'));
+  write(dir, 'FAIL', '');
+  edit(dir, 'src/link.js');
+  assert.strictEqual(stop(dir, { ENVOY_HOOK_PROFILE: 'strict' }).code, 0);
+  assert.strictEqual(runs(dir).length, 0);
+  // control: a real file runs; the link is not passed
+  fs.rmSync(path.join(dir, 'FAIL'));
+  edit(dir, 'src/link.js');
+  edit(dir, 'src/a.js');
+  assert.strictEqual(stop(dir).code, 0);
+  assert.deepStrictEqual(runs(dir), [['src/a.js']]);
+});
+
+test('a path containing a newline reaches the command as one argument', () => {
+  const dir = makeRepo();
+  write(dir, 'src/a\nb.js', 'n\n');
+  edit(dir, 'src/a\nb.js');
+  assert.strictEqual(stop(dir).code, 0);
+  assert.deepStrictEqual(runs(dir), [['src/a\nb.js']]);
+});
+
+test('a path starting with - reaches the command as ./-x', () => {
+  const dir = makeRepo();
+  write(dir, '-x.js', 'x\n');
+  edit(dir, '-x.js');
+  assert.strictEqual(stop(dir).code, 0);
+  assert.deepStrictEqual(runs(dir), [['./-x.js']]);
 });
 
 test('strict: failure -> exit 2, command and output tail on stderr', () => {
@@ -358,17 +482,35 @@ test('newest commit adds a test AND a source file -> not a RED step, checked', (
   assert.strictEqual(stop(dir, { ENVOY_HOOK_PROFILE: 'strict' }).code, 2);
 });
 
-test('newest commit only MODIFIES an existing test file -> not skipped (rule: adds only)', () => {
+test('newest commit only MODIFIES an existing test file -> RED step, skipped', () => {
   const dir = makeRepo();
   write(dir, 'tests/a.test.js', 't\n');
-  git(dir, ['add', '-A']);
-  git(dir, ['commit', '-q', '-m', 'add test']);
-  git(dir, ['commit', '-q', '--allow-empty', '-m', 'noise']);
   write(dir, 'FAIL', '');
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-q', '-m', 'add test + FAIL marker']);
   write(dir, 'tests/a.test.js', 't2\n');
   edit(dir, 'tests/a.test.js');
-  git(dir, ['add', '-A']);
+  git(dir, ['add', 'tests/a.test.js']);
   git(dir, ['commit', '-q', '-m', 'test: modify']);
+  assert.strictEqual(stop(dir, { ENVOY_HOOK_PROFILE: 'strict' }).code, 0);
+  assert.strictEqual(runs(dir).length, 0);
+  // control: a source edit leaves the RED set
+  edit(dir, 'src/a.js');
+  assert.strictEqual(stop(dir, { ENVOY_HOOK_PROFILE: 'strict' }).code, 2);
+});
+
+test('newest commit deletes a test file -> not a RED step, checked', () => {
+  const dir = makeRepo();
+  write(dir, 'tests/a.test.js', 't\n');
+  write(dir, 'tests/b.test.js', 'b\n');
+  write(dir, 'FAIL', '');
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-q', '-m', 'tests + FAIL marker']);
+  write(dir, 'tests/a.test.js', 't2\n');
+  edit(dir, 'tests/a.test.js');
+  git(dir, ['rm', '-q', 'tests/b.test.js']);
+  git(dir, ['add', 'tests/a.test.js']);
+  git(dir, ['commit', '-q', '-m', 'modify + delete']);
   assert.strictEqual(stop(dir, { ENVOY_HOOK_PROFILE: 'strict' }).code, 2);
 });
 
