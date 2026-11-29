@@ -114,6 +114,22 @@ test('not a git repo -> degraded', () => {
   assert.strictEqual(r.first, '## STATUS: degraded', r.out);
 });
 
+test('no affected: line + unresolvable <rev> -> ok, skipped (behaves as today, not degraded)', () => {
+  const { dir } = makeRepo('# P\n');
+  const r = run(dir, ['--verify-affected', 'no-such-rev']);
+  assert.strictEqual(r.first, '## STATUS: ok', r.out);
+  assert.strictEqual(r.code, 0);
+  assert.ok(/skipped: no affected: command/i.test(r.out), r.out);
+});
+
+test('no affected: line + not a git repo -> ok, skipped (behaves as today, not degraded)', () => {
+  const dir = makeTmpDir();
+  const r = run(dir, ['--verify-affected', 'HEAD~1']);
+  assert.strictEqual(r.first, '## STATUS: ok', r.out);
+  assert.strictEqual(r.code, 0);
+  assert.ok(/skipped: no affected: command/i.test(r.out), r.out);
+});
+
 test('deleted files are excluded; changed paths are passed one per argument', () => {
   const { dir, base } = makeRepo(RECORD_MD);
   fs.rmSync(path.join(dir, 'old.js'));
