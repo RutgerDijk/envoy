@@ -304,6 +304,20 @@ test('renamed file: reports the new path once (porcelain -z rename pair)', () =>
   }
 });
 
+test('worktree-side rename (second status column R): reports the new path once', () => {
+  const { root, wt } = makeRepoWithWorktree();
+  try {
+    fs.writeFileSync(path.join(wt, 'tracked.txt'), 'enough content for rename detection\n');
+    git(wt, ['add', '--', 'tracked.txt']);
+    git(wt, ['commit', '-q', '-m', 'content']);
+    fs.renameSync(path.join(wt, 'tracked.txt'), path.join(wt, 'moved.txt'));
+    git(wt, ['add', '-N', '--', 'moved.txt']);
+    assert.deepStrictEqual(worktreeState.uncommittedChanges(wt), ['moved.txt']);
+  } finally {
+    cleanup(root);
+  }
+});
+
 section('assertRemovable: only worktrees under <repo>/.worktrees/');
 
 test('passes for a registered worktree under .worktrees/', () => {
