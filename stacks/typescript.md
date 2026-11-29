@@ -262,10 +262,12 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/middleware.ts`
 - `**/*.middleware.ts`
 - `**/*.controller.ts`
-- `**/routes/**`
-- `**/api/**`
+- `**/*.routes.ts`
+- `**/server/routes/**`
+- `**/app/api/**`
+- `**/pages/api/**`
 - `**/migrations/**`
-- `**/config/**`
+- `**/config/*auth*`
 - `**/env.ts`
 - `**/*upload*.ts`
 

@@ -271,8 +271,9 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/ProtectedRoute.tsx`
 - `**/RequireAuth.tsx`
 - `**/guards/**`
-- `**/src/api/**`
-- `**/apiClient.ts`
+- `**/api/client.*`
+- `**/apiClient.*`
+- `**/httpClient.*`
 - `**/*Upload*.tsx`
 - `**/vite.config.*`
 

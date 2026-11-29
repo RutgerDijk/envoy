@@ -285,7 +285,12 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/identity/**`
 - `**/oauth/**`
 - `**/*jwt*`
-- `**/*token*`
+- `**/*AccessToken*`
+- `**/*RefreshToken*`
+- `**/*TokenService*`
+- `**/*TokenProvider*`
+- `**/*TokenHandler*`
+- `**/*TokenValidat*`
 - `**/*oauth*`
 - `**/*oidc*`
 - `**/*claims*`

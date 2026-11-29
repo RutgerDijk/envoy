@@ -372,8 +372,11 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/*.controller.ts`
 - `**/*Endpoints.cs`
 - `**/endpoints/**`
-- `**/routes/**`
-- `**/api/**`
+- `**/*.routes.ts`
+- `**/*.routes.js`
+- `**/server/routes/**`
+- `**/app/api/**`
+- `**/pages/api/**`
 - `**/middleware/**`
 - `**/upload*/**`
 - `**/*upload*`

@@ -107,7 +107,9 @@ function changedFiles(handoff, { includeDeleted }) {
     const root = gitOut(['rev-parse', '--show-toplevel']).trim();
     // -z: NUL-separated, unquoted paths (core.quotepath would otherwise
     // escape non-ASCII names).
-    const filter = includeDeleted ? [] : ['--diff-filter=d'];
+    // includeDeleted also adds --no-renames, so a rename lists its old path
+    // as a deletion: moving a file out of a sensitive path is sensitive too.
+    const filter = includeDeleted ? ['--no-renames'] : ['--diff-filter=d'];
     const names = gitOut(['diff', '-z', '--name-only', ...filter, `${baseSha}..${headSha}`]);
     return { root, files: names.split('\0').filter(Boolean) };
   } catch {
@@ -211,17 +213,23 @@ function computeSecuritySensitive(handoff, diffStacks) {
     try { repoStacks = detectStacksCached(CWD); } catch { repoStacks = []; }
     const stacks = [...new Set([...repoStacks, ...diffStacks, 'security'])];
     const globs = sensitivePathGlobs(stacks);
+    // security is always a candidate, so no globs means the profiles could
+    // not be read — never a reason to report false.
+    if (globs.length === 0) throw new Error('no Sensitive Paths globs could be loaded');
     const hit = files.find((f) => matchesSensitivePath(f, globs));
     return hit ? { value: true, reason: `${hit} matches a sensitive path glob` } : { value: false, reason: null };
   } catch (err) {
-    return { value: true, reason: `could not be computed: ${err && err.message ? err.message : String(err)} — failing closed` };
+    return { value: true, reason: `security flag could not be computed: ${err && err.message ? err.message : String(err)} — failing closed` };
   }
 }
 
 function printSecurity(security) {
   say('### Security');
   say('');
-  say(`securitySensitive: ${security.value}${security.reason ? ` (${security.reason})` : ''}`);
+  // The flag line stays exact (`securitySensitive: true|false`) for the
+  // Layer 1 dispatch to parse; the reason goes on its own line.
+  say(`securitySensitive: ${security.value}`);
+  if (security.reason) say(`Reason: ${security.reason}`);
 }
 
 function isGitRepo() {
