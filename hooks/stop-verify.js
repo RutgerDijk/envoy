@@ -104,16 +104,27 @@ function isRedStep(root, files) {
   }
 }
 
+// A working copy older than this cannot belong to a live run: Claude Code
+// kills the hook at the hooks.json timeout (180 s). It covers a SIGKILLed
+// run whose pid the OS has since given to an unrelated live process.
+const STALE_COPY_MS = 5 * 60 * 1000;
+
 function isAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
 }
 
+function isStale(file, pid) {
+  if (!isAlive(pid)) return true;
+  try { return Date.now() - fs.statSync(file).mtimeMs > STALE_COPY_MS; } catch { return false; }
+}
+
 /**
  * Claim the pending entries: merge any working copy left by a dead run
- * back into pending.txt, then atomically rename pending.txt to
- * pending.<pid>.txt. Edits made during the run land in a fresh
- * pending.txt and are never lost. Returns the copy path, or null when
- * there is nothing pending.
+ * (dead pid, or older than STALE_COPY_MS) back into pending.txt, then
+ * atomically rename pending.txt to pending.<pid>.txt and set its mtime to
+ * now (rename keeps the old mtime, which would make a live copy look
+ * stale). Edits made during the run land in a fresh pending.txt and are
+ * never lost. Returns the copy path, or null when there is nothing pending.
  */
 function claimPending(pendingPath) {
   const dir = path.dirname(pendingPath);
@@ -121,9 +132,10 @@ function claimPending(pendingPath) {
   try { names = fs.readdirSync(dir); } catch { return null; }
   for (const name of names) {
     const m = /^pending\.(\d+)\.txt$/.exec(name);
-    if (!m || Number(m[1]) === process.pid || isAlive(Number(m[1]))) continue;
+    if (!m || Number(m[1]) === process.pid) continue;
+    const stale = path.join(dir, name);
+    if (!isStale(stale, Number(m[1]))) continue;
     try {
-      const stale = path.join(dir, name);
       fs.appendFileSync(pendingPath, fs.readFileSync(stale, 'utf8'), 'utf8');
       fs.rmSync(stale, { force: true });
     } catch { /* skip an unreadable stale copy */ }
@@ -135,6 +147,7 @@ function claimPending(pendingPath) {
     if (err.code === 'ENOENT') return null;
     throw err;
   }
+  try { const now = new Date(); fs.utimesSync(copy, now, now); } catch { /* best effort */ }
   return copy;
 }
 
