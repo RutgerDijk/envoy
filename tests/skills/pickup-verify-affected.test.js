@@ -174,6 +174,63 @@ test('command exceeding the timeout -> fatal (not ok)', () => {
   assert.ok(/timed out/i.test(r.out), r.out);
 });
 
+function alive(pid) {
+  try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
+}
+
+test('timeout kills the whole process group: a background worker does not survive', () => {
+  const { dir, base } = makeRepo('# P\n\n## Test Command\n\naffected: node spawner.js\n');
+  // Starts a worker in the same process group, records its pid, then hangs.
+  write(dir, 'spawner.js', [
+    "const { spawn } = require('child_process');",
+    "const w = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+    "require('fs').writeFileSync('worker.pid', String(w.pid));",
+    'setInterval(() => {}, 1000);',
+    '',
+  ].join('\n'));
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-q', '-m', 'task']);
+  let pid = null;
+  try {
+    const r = run(dir, ['--verify-affected', base], { ENVOY_AFFECTED_TIMEOUT_MS: '1500' });
+    assert.strictEqual(r.first, '## STATUS: fatal', r.out);
+    assert.ok(/timed out/i.test(r.out), r.out);
+    pid = Number(fs.readFileSync(path.join(dir, 'worker.pid'), 'utf8'));
+    const deadline = Date.now() + 2000;
+    while (alive(pid) && Date.now() < deadline) { /* wait for the kill to land */ }
+    assert.ok(!alive(pid), `worker ${pid} survived the timeout`);
+  } finally {
+    if (pid && alive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch (_) {} }
+  }
+});
+
+test('passing command that leaves a background worker -> ok, worker cleaned up, no hang', () => {
+  const { dir, base } = makeRepo('# P\n\n## Test Command\n\naffected: node leaver.js\n');
+  write(dir, 'leaver.js', [
+    "const { spawn } = require('child_process');",
+    "const w = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });",
+    "require('fs').writeFileSync('worker.pid', String(w.pid));",
+    'w.unref();',
+    "console.log('done');",
+    '',
+  ].join('\n'));
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-q', '-m', 'task']);
+  let pid = null;
+  try {
+    const started = Date.now();
+    const r = run(dir, ['--verify-affected', base], { ENVOY_AFFECTED_TIMEOUT_MS: '8000' });
+    assert.strictEqual(r.first, '## STATUS: ok', r.out);
+    assert.ok(Date.now() - started < 6000, 'must not wait for the leftover worker');
+    pid = Number(fs.readFileSync(path.join(dir, 'worker.pid'), 'utf8'));
+    const deadline = Date.now() + 2000;
+    while (alive(pid) && Date.now() < deadline) { /* wait */ }
+    assert.ok(!alive(pid), `worker ${pid} survived`);
+  } finally {
+    if (pid && alive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch (_) {} }
+  }
+});
+
 test('briefing prints the affected command even when only affected: is declared', () => {
   const dir = makeTmpDir();
   fs.mkdirSync(path.join(dir, '.envoy-tasks'), { recursive: true });
