@@ -264,8 +264,7 @@ else
 fi
 
 # Build the output message
-OUTPUT_CONTENT="<EXTREMELY_IMPORTANT>
-Envoy skills (check before responding, invoke via Skill tool; using-envoy has full guidance):
+OUTPUT_CONTENT="Envoy skills (check before responding, invoke via Skill tool; using-envoy has full guidance):
 
 $ROUTING_TABLE
 
@@ -274,8 +273,7 @@ $ROUTING_TABLE
 $STACK_INFO
 $SESSION_STATE
 $WORKFLOW_RECORD
-$RESUME_NUDGE
-</EXTREMELY_IMPORTANT>"
+$RESUME_NUDGE"
 
 # Escape for JSON
 ESCAPED_CONTENT=$(escape_json "$OUTPUT_CONTENT")
