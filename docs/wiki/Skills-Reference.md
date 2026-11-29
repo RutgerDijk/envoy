@@ -36,7 +36,7 @@ Envoy includes 23 skills organized by purpose.
 
 | Skill | Trigger |
 |-------|---------|
-| `envoy:envoy-authoring` | Authoring/testing Envoy itself — search-first, writing/editing skills, eval-harness, pressure-test-scenarios, dispatching-parallel-agents (all steps of this one skill) |
+| `envoy:envoy-authoring` | Authoring/testing Envoy itself — search-first, writing/editing skills, pressure-test-scenarios, dispatching-parallel-agents (all steps of this one skill), and evals: `claude plugin eval --no-publish` for behaviour cases under `evals/`, `node tests/evals/run-evals.js` for preflight checks |
 
 ## Execution & Orchestration
 

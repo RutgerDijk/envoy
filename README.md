@@ -19,7 +19,7 @@ brainstorm → pickup → review → finalize → cleanup
 - **Hooks**: Config protection, batch lint, build/test output compression, cost tracking, learning extraction
 - **Self-learning**: Graduated patterns, cross-PR CodeRabbit aggregation, user correction detection
 - **Token optimization**: ~60% cost savings via Sonnet AI review, selective stack loading, regex-first parsing
-- **Advanced patterns**: Eval harness, search-first, iterative retrieval, completion signals
+- **Advanced patterns**: Plugin evals, search-first, iterative retrieval, completion signals
 
 ## Installation
 
@@ -351,7 +351,7 @@ Envoy includes 24 skills:
 
 | Skill | When to Use |
 |-------|-------------|
-| `envoy:envoy-authoring` | Authoring/testing Envoy itself — search-first, writing/editing skills, eval-harness, pressure-test-scenarios, dispatching-parallel-agents (all steps of this one skill) |
+| `envoy:envoy-authoring` | Authoring/testing Envoy itself — search-first, writing/editing skills, pressure-test-scenarios, dispatching-parallel-agents (all steps of this one skill), and evals: `claude plugin eval --no-publish` for behaviour cases under `evals/`, `node tests/evals/run-evals.js` for preflight checks |
 
 ### Execution & Orchestration
 
