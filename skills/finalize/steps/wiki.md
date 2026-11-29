@@ -17,7 +17,7 @@ git diff main...HEAD --name-only | grep "^docs/wiki/"
 
 **If docs/wiki/ was changed:**
 
-**YOU MUST invoke `/envoy:wiki-sync` here. Do NOT look for a shell script. Do NOT skip this step. Use the skill.**
+Invoke `/envoy:wiki-sync`. The skill clones the wiki repo and pushes the pages; there is no shell script for this.
 
 ```
 /envoy:wiki-sync

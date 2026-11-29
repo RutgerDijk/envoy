@@ -2,9 +2,7 @@
 
 Announce: `Running Layer 1: AI Code Review...`
 
-**YOU MUST spawn an Agent tool call here with `subagent_type: "envoy:code-reviewer"`. Inline review without spawning an agent is wrong. Do not skip this.**
-
-**If you do not spawn an Agent tool call, STOP — do not proceed to Layer 2.**
+Spawn an Agent with `subagent_type: "envoy:code-reviewer"`. A fresh agent sees only the diff, so it catches what the author's context hides; agent-guard logs the call. Do not go to Layer 2 without it.
 
 `$FINDINGS_CLI` below is the findings CLI defined in `SKILL.md` (section
 "4. Inputs produced by preflight"). Write it out in full in each Bash call;
