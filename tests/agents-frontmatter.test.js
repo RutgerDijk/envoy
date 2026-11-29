@@ -60,5 +60,73 @@ for (const file of agentFiles) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// security-audit.md content contract (#100 task-10)
+// ---------------------------------------------------------------------------
+// The auditor is dispatched by review Layer 1 on a security-sensitive diff and
+// reports findings in the review-findings shape. A finding must name an actor,
+// a failed control, a crossed trust boundary and a concrete result.
+
+const SECURITY_AUDIT = path.join(AGENTS_DIR, 'security-audit.md');
+const securityText = fs.existsSync(SECURITY_AUDIT) ? fs.readFileSync(SECURITY_AUDIT, 'utf8') : '';
+
+test('security-audit.md names no cloud vendor', () => {
+  for (const vendor of [/azure/i, /\baws\b/i, /\bgcp\b/i, /key vault/i, /amazon/i, /google cloud/i]) {
+    assert.ok(!vendor.test(securityText), `security-audit.md must not mention ${vendor}`);
+  }
+});
+
+test('security-audit.md does not claim another layer includes security', () => {
+  assert.ok(!securityText.includes('Layer 2 includes security'), 'remove "Layer 2 includes security"');
+  assert.ok(!/layer \d+ includes security/i.test(securityText), 'no line may claim another layer includes security');
+});
+
+test('security-audit.md says review Layer 1 dispatches it on securitySensitive', () => {
+  assert.ok(/Layer 1/.test(securityText), 'must name review Layer 1 as the dispatcher');
+  assert.ok(securityText.includes('securitySensitive'), 'must name the securitySensitive preflight flag');
+});
+
+test('security-audit.md scopes the audit to the diff and the code it reaches', () => {
+  assert.ok(/\bdiff\b/i.test(securityText), 'must scope the audit to the diff');
+  assert.ok(/baseSha/.test(securityText) && /headSha/.test(securityText), 'must name the baseSha..headSha range');
+  assert.ok(/not the whole repo/i.test(securityText), 'must say it does not audit the whole repo');
+});
+
+test('security-audit.md names the four parts of a finding', () => {
+  assert.ok(/\bactor\b/i.test(securityText), 'must name the actor');
+  assert.ok(/\bcontrol\b/i.test(securityText), 'must name the failed control');
+  assert.ok(/trust boundary/i.test(securityText), 'must name the trust boundary');
+  assert.ok(/\bresult\b/i.test(securityText), 'must name the concrete result');
+});
+
+test('security-audit.md says a finding missing a part is not reported', () => {
+  assert.ok(/not reported/i.test(securityText), 'must say an unqualified finding is not reported');
+});
+
+test('security-audit.md outputs a JSON array in the review-findings shape', () => {
+  assert.ok(/JSON array/i.test(securityText), 'must name a JSON array as the output');
+  assert.ok(securityText.includes('lib/schemas/review-findings.json'), 'must name the findings schema');
+  assert.ok(securityText.includes('source: security-audit'), 'must name source: security-audit');
+  for (const field of ['file', 'line', 'claim', 'what', 'why', 'fix', 'ifSkipped', 'level']) {
+    assert.ok(securityText.includes(`"${field}"`), `must name the "${field}" field`);
+  }
+  for (const level of ['issue', 'concern', 'note']) {
+    assert.ok(securityText.includes(`"${level}"`), `must name the "${level}" level`);
+  }
+  assert.ok(securityText.includes('[]'), 'must say an empty array is valid output');
+});
+
+test('security-audit.md drops the severity/CWE markdown output format', () => {
+  assert.ok(!securityText.includes('[SEVERITY]'), 'remove the [SEVERITY] heading format');
+  assert.ok(!/CWE-XXX/.test(securityText), 'remove the CWE-XXX heading format');
+  assert.ok(!/\[ \]/.test(securityText), 'OWASP and stack lists are places to look, not checkboxes');
+});
+
+test('security-audit.md presents OWASP and stack lists as places to look', () => {
+  assert.ok(/OWASP/.test(securityText), 'must keep the OWASP categories');
+  assert.ok(/\.NET/.test(securityText) && /React/.test(securityText), 'must keep the .NET and React lists');
+  assert.ok(/places to look/i.test(securityText), 'must frame the lists as places to look');
+});
+
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed > 0 ? 1 : 0);
