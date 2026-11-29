@@ -417,12 +417,23 @@ function verifyAffected(rev) {
     say('This is NOT a pass. Surface it to the user before marking the task done.');
     return 1;
   };
-  if (rev.startsWith('-')) return degraded(`base revision ${JSON.stringify(rev)} looks like an option`);
+  // Resolve the command BEFORE any git work: a project with no affected:
+  // line must behave as today, even when git or the base sha is unusable.
+  // CLAUDE.md lives at the repo root, so prefer the git toplevel.
+  let top = CWD;
+  try { top = gitText(['rev-parse', '--show-toplevel']).trim() || CWD; } catch { /* not a repo: resolve from cwd */ }
+  const testCommands = resolveTestCommands(top);
+  const warnings = testCommands.warnings || [];
+  if (!testCommands.affected) {
+    banner('ok');
+    for (const w of warnings) say(`WARNING: ${w}`);
+    say('Affected check skipped: no affected: command (lib/test-commands.js resolved none). Mark the task done as today.');
+    return 0;
+  }
 
-  let top;
+  if (rev.startsWith('-')) return degraded(`base revision ${JSON.stringify(rev)} looks like an option`);
   let files;
   try {
-    top = gitText(['rev-parse', '--show-toplevel']).trim();
     gitText(['rev-parse', '--verify', '--quiet', `${rev}^{commit}`]);
     files = gitText(['diff', '--name-only', '-z', '--diff-filter=d', `${rev}..HEAD`, '--']).split('\0').filter(Boolean);
   } catch (err) {
@@ -430,15 +441,11 @@ function verifyAffected(rev) {
     return degraded(`git could not resolve the task diff ${rev}..HEAD${detail ? ` (${detail})` : ''}`);
   }
 
-  const testCommands = resolveTestCommands(top);
-  const warnings = testCommands.warnings || [];
   const cmd = buildAffectedCommand(testCommands.affected, files);
   if (!cmd) {
     banner('ok');
     for (const w of warnings) say(`WARNING: ${w}`);
-    say(testCommands.affected
-      ? `Affected check skipped: no changed files in ${rev}..HEAD.`
-      : 'Affected check skipped: no affected: command (lib/test-commands.js resolved none). Mark the task done as today.');
+    say(`Affected check skipped: no changed files in ${rev}..HEAD.`);
     return 0;
   }
 

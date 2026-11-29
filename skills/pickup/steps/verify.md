@@ -30,7 +30,7 @@ Act on the first line:
 | `## STATUS: ok` + `Affected check passed.` | The affected tests pass | Go to item 8: mark the task done |
 | `## STATUS: ok` + `Affected check skipped: …` | No `affected:` command, or no changed files | Go to item 8, as today |
 | `## STATUS: fatal` | The command failed or timed out | Do NOT run `session-state.js task <id> done`. Send the command and its output tail to the implementer as a fix round, commit the fix, then run this check again with the same `<task-base-sha>` |
-| `## STATUS: degraded` | Envoy could not run the check (no git, bad base sha) | This is NOT a pass. Surface the reason to the user before you mark the task done |
+| `## STATUS: degraded` | An `affected:` command exists, but Envoy could not run the check (no git, bad base sha) | This is NOT a pass. Surface the reason to the user before you mark the task done |
 
 A project with no `affected:` line always gets `skipped`, so its tasks
 complete as before. A `WARNING:` line means `lib/test-commands.js`
