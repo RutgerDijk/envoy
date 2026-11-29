@@ -931,7 +931,8 @@ function aiReviewSection(headingRe, stopRe) {
 }
 const L1_STEP1 = () => aiReviewSection(/^### Step 1\b.*$/m, /^#{2,3} /m);
 const L1_DISPATCH = () => aiReviewSection(/^### Step 2\b.*$/m, /^#{2,3} Step 3\b|^## /m);
-const L1_SAVE = () => aiReviewSection(/^### Step 3\b.*$/m, /^## /m);
+const L1_SAVE = () => aiReviewSection(/^### Step 3\b.*$/m, /^#{2,3} Step 4\b|^## /m);
+const L1_REFUTE = () => aiReviewSection(/^### Step 4\b.*$/m, /^## /m);
 
 test('review Layer 1 dispatch step holds the securitySensitive condition and the same-message rule', () => {
   const t = L1_DISPATCH();
@@ -959,6 +960,49 @@ test('review Layer 1 Step 3 saves replies to reply-<source>.json, retries via th
   assert.ok(/--source security-audit[^\n]*only if the auditor was dispatched|only if the auditor was dispatched[^\n]*\n[^\n]*--source security-audit/i.test(t),
     'the security-audit add line is marked only if the auditor was dispatched');
   assert.ok(/overwrite on every pass; never reuse a file from an earlier pass/i.test(flat), 'reply/verdict files are overwritten every pass');
+});
+
+// ---------------------------------------------------------------------------
+// A fresh refuter tries to disprove every issue and concern before anything
+// is fixed (#100 task-13).
+
+test('review ai-review.md dispatches envoy:finding-refuter on sonnet after both reviewers and before Apply Fixes', () => {
+  const s = read(AI_REVIEW_REL);
+  const blocks = agentBlocks(s);
+  const ref = reviewBlock(blocks, 'envoy:finding-refuter');
+  const sa = reviewBlock(blocks, 'envoy:security-audit');
+  assert.ok(ref, 'ai-review.md must carry an Agent({ block for envoy:finding-refuter');
+  assert.ok(ref.lines.some((l) => /^\s*model\s*:\s*["']sonnet["']/.test(l)), 'the refuter block must use model: "sonnet"');
+  assert.ok(sa && ref.line > sa.line, 'the refuter block comes after the reviewer blocks');
+  const lines = s.split('\n');
+  const step3 = lines.findIndex((l) => /^### Step 3\b/.test(l)) + 1;
+  const applyFixes = lines.findIndex((l) => /^## Apply Fixes from Layer 1/.test(l)) + 1;
+  assert.ok(step3 > 0 && ref.line > step3, 'the refuter block comes after Step 3 (reviewer findings added)');
+  assert.ok(applyFixes > 0 && ref.line < applyFixes, 'the refuter block comes before Apply Fixes from Layer 1');
+  assert.ok(L1_REFUTE().includes('subagent_type: "envoy:finding-refuter"'), 'the refuter block sits in ### Step 4');
+});
+
+test('review Layer 1 Step 4 sends issue and concern findings plus the previous rejections to the refuter', () => {
+  const t = L1_REFUTE();
+  assert.ok(t, 'ai-review.md must carry a "### Step 4" refuter step');
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/\$FINDINGS_CLI rejected \./.test(t), 'Step 4 runs $FINDINGS_CLI rejected .');
+  assert.ok(/"issue"/.test(t) && /"concern"/.test(t) && t.includes('findings.json'), 'Step 4 selects the issue and concern findings from findings.json');
+  const ref = reviewBlock(agentBlocks(t), 'envoy:finding-refuter');
+  const prompt = ref ? ref.lines.join('\n') : '';
+  assert.ok(/issue/.test(prompt) && /concern/.test(prompt), 'the refuter prompt carries the issue and concern findings');
+  assert.ok(/rejected/i.test(prompt) && /earlier rejection|previous pass/i.test(prompt), 'the refuter prompt carries the previous rejections to match repeats');
+  assert.ok(/note/i.test(flat) && /not sent to the refuter/i.test(flat) && /`?finish`?/.test(flat), 'notes are not sent to the refuter and get tier finish');
+});
+
+test('review Layer 1 Step 4 saves the refuter reply and runs verdicts, retrying once', () => {
+  const t = L1_REFUTE();
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(t.includes('.envoy/review/verdicts-refuter.json'), 'Step 4 saves the reply to .envoy/review/verdicts-refuter.json');
+  assert.ok(/\$FINDINGS_CLI verdicts \. \.envoy\/review\/verdicts-refuter\.json/.test(t), 'Step 4 runs $FINDINGS_CLI verdicts . .envoy/review/verdicts-refuter.json');
+  assert.ok(/SendMessage/.test(t) && /once/i.test(flat), 'an invalid verdicts reply goes back once via SendMessage');
+  assert.ok(/overwrite on every pass/i.test(flat), 'the verdicts file is overwritten every pass');
+  assert.ok(!/lib\/review-findings\.js/.test(t), 'Step 4 reaches the CLI only via $FINDINGS_CLI');
 });
 
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }

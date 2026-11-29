@@ -364,5 +364,85 @@ test('ai-review.md dispatch asks for the review-findings JSON array', () => {
   assert.ok(!/- Concern: <file>:<line>/.test(aiReviewText), 'dispatch must drop the prose Pass/Concern/Issue format');
 });
 
+// ---------------------------------------------------------------------------
+// finding-refuter.md content contract (#100 task-13)
+// ---------------------------------------------------------------------------
+// The refuter is a fresh read-only agent that did not write the findings. It
+// tries to disprove every issue and concern before anything is fixed and
+// returns one verdict per id in the shape `review-findings.js verdicts` takes.
+
+const REFUTER = path.join(AGENTS_DIR, 'finding-refuter.md');
+const refuterText = fs.existsSync(REFUTER) ? fs.readFileSync(REFUTER, 'utf8') : '';
+const refuterFlat = refuterText.replace(/\s+/g, ' ');
+
+test('finding-refuter.md exists with name finding-refuter and a description', () => {
+  assert.ok(refuterText, 'agents/finding-refuter.md must exist');
+  const fm = parseFrontmatter(refuterText) || {};
+  assert.strictEqual(fm.name, 'finding-refuter');
+  assert.ok(fm.description && fm.description.length > 20, 'must carry a description');
+});
+
+test('finding-refuter.md reads each finding file and line itself and is read-only', () => {
+  assert.ok(/read each finding's (`file`|file) and (`line`|line)/i.test(refuterFlat), "must say to read each finding's file and line");
+  assert.ok(/read-only/i.test(refuterText) && /do not edit files/i.test(refuterText), 'must say read-only and forbid editing files');
+  assert.ok(/did not write the findings/i.test(refuterFlat), 'must say the refuter did not write the findings');
+});
+
+test('finding-refuter.md names the three verdicts with their companion fields', () => {
+  assert.ok(/`"?confirmed"?`[^\n]*`"?evidence"?`[^\n]*file:line/i.test(refuterText), 'confirmed needs file:line evidence');
+  assert.ok(/`"?rejected"?`[^\n]*`"?reason"?`/i.test(refuterText), 'rejected needs a reason');
+  assert.ok(/`"?needs_validation"?`[^\n]*`"?question"?`[^\n]*cannot answer from the code/i.test(refuterText),
+    'needs_validation needs the question it cannot answer from the code');
+});
+
+test('finding-refuter.md names the three tiers and the floor list', () => {
+  const floor = refuterText.split(/\r?\n/).find((l) => /`"?floor"?`/.test(l)) || '';
+  for (const item of [/failing test/i, /build break/i, /data loss/i, /confirmed security finding/i, /acceptance behaviou?r without a test/i]) {
+    assert.ok(item.test(floor), `floor line must name ${item}`);
+  }
+  assert.ok(/`"?reflex"?`[^\n]*should normally be fixed/i.test(refuterText), 'reflex = should normally be fixed');
+  assert.ok(/`"?finish"?`[^\n]*advisory/i.test(refuterText), 'finish = advisory items');
+});
+
+test('finding-refuter.md handles duplicates and earlier rejections', () => {
+  assert.ok(/duplicate of <id>/.test(refuterText), 'a duplicate is rejected with reason "duplicate of <id>"');
+  assert.ok(/earlier rejection|rejected in an earlier pass|previous pass/i.test(refuterFlat), 'must match a repeated finding to its earlier rejection');
+});
+
+test('finding-refuter.md outputs exactly one fenced json block naming review-findings.js verdicts', () => {
+  assert.ok(/exactly one fenced `?json`? block/i.test(refuterFlat), 'must require exactly one fenced json block');
+  assert.ok(/review-findings\.js verdicts/.test(refuterText), 'must name the verdicts command its output feeds');
+});
+
+test('finding-refuter.md JSON example is accepted by applyVerdicts with the right companion fields', () => {
+  const m = refuterText.match(/```json\r?\n([\s\S]*?)\r?\n```/);
+  assert.ok(m, 'must carry a fenced ```json example');
+  const arr = JSON.parse(m[1]);
+  assert.ok(Array.isArray(arr) && arr.length >= 3, 'example must be an array with at least three verdicts');
+  const seen = new Set();
+  arr.forEach((v, i) => {
+    assert.ok(typeof v.id === 'string' && v.id, `example[${i}].id`);
+    assert.ok(['floor', 'reflex', 'finish'].includes(v.tier), `example[${i}].tier must be floor|reflex|finish`);
+    seen.add(v.verdict);
+    if (v.verdict === 'confirmed') assert.ok(/\S+:\d+/.test(v.evidence || ''), `example[${i}] confirmed needs file:line evidence`);
+    else if (v.verdict === 'rejected') assert.ok(v.reason, `example[${i}] rejected needs a reason`);
+    else if (v.verdict === 'needs_validation') assert.ok(v.question, `example[${i}] needs_validation needs a question`);
+    else assert.fail(`example[${i}].verdict must be confirmed|rejected|needs_validation`);
+  });
+  for (const v of ['confirmed', 'rejected', 'needs_validation']) assert.ok(seen.has(v), `example must show a ${v} verdict`);
+  assert.ok(arr.some((v) => /^duplicate of \S+/.test(v.reason || '')), 'example must show a duplicate rejection');
+  const { applyVerdicts } = require('../lib/review-findings.js');
+  const finding = (id) => ({
+    id, source: id.startsWith('security-audit') ? 'security-audit' : 'code-reviewer',
+    file: 'lib/x.js', line: 1, claim: 'c', what: 'w', why: 'y', fix: 'f', ifSkipped: 's', level: 'issue', resolution: 'open',
+  });
+  const doc = { $schemaVersion: '1', issueNumber: 1, branch: 'example', pass: 1, findings: arr.map((v) => finding(v.id)) };
+  try {
+    applyVerdicts(doc, arr);
+  } catch (e) {
+    assert.fail(`applyVerdicts rejected the example: ${e.message} ${JSON.stringify(e.errors || [])}`);
+  }
+});
+
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed > 0 ? 1 : 0);
