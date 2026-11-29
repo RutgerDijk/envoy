@@ -324,6 +324,58 @@ test('review-findings rejects unknown verdict, tier and resolution values', () =
 });
 
 // ═══════════════════════════════════════════════════════════════════
+// maxItems keyword + tasks constraints/reviewFocus (#100 task-17)
+// ═══════════════════════════════════════════════════════════════════
+
+const { validateAgainst } = require(path.join(LIB, 'validate-schema'));
+
+test('maxItems: an array at the limit is accepted', () => {
+  const r = validateAgainst({ type: 'array', items: { type: 'string' }, maxItems: 2 }, ['a', 'b']);
+  assert.strictEqual(r.valid, true, JSON.stringify(r.errors));
+});
+
+test('maxItems: an array over the limit is rejected with "expected at most N items"', () => {
+  const r = validateAgainst({ type: 'object', properties: { xs: { type: 'array', maxItems: 2 } } }, { xs: [1, 2, 3] });
+  assert.strictEqual(r.valid, false);
+  assert.deepStrictEqual(r.errors, ['xs: expected at most 2 items']);
+});
+
+test('maxItems: absent keyword places no limit', () => {
+  const r = validateAgainst({ type: 'array' }, new Array(50).fill('x'));
+  assert.strictEqual(r.valid, true, JSON.stringify(r.errors));
+});
+
+function tasksWith(extra, taskExtra) {
+  return Object.assign({
+    $schemaVersion: '1',
+    issueNumber: 7,
+    tasks: [Object.assign({ id: 'task-1', title: 'T', files: ['a.js'], acceptance: ['ok'] }, taskExtra || {})],
+  }, extra || {});
+}
+
+test('tasks accepts a top-level constraints array of strings', () => {
+  const r = validate('tasks', tasksWith({ constraints: ['No new dependencies', 'Keep the CLI stable'] }));
+  assert.strictEqual(r.valid, true, JSON.stringify(r.errors));
+});
+
+test('tasks rejects constraints that are not strings', () => {
+  const r = validate('tasks', tasksWith({ constraints: [42] }));
+  assert.strictEqual(r.valid, false);
+  assert.ok(r.errors.some(e => e.startsWith('constraints[0]')), JSON.stringify(r.errors));
+});
+
+test('tasks accepts a reviewFocus of 5 lines', () => {
+  const r = validate('tasks', tasksWith(null, { reviewFocus: ['a', 'b', 'c', 'd', 'e'] }));
+  assert.strictEqual(r.valid, true, JSON.stringify(r.errors));
+});
+
+test('tasks rejects a reviewFocus of 6 lines', () => {
+  const r = validate('tasks', tasksWith(null, { reviewFocus: ['a', 'b', 'c', 'd', 'e', 'f'] }));
+  assert.strictEqual(r.valid, false);
+  assert.ok(r.errors.includes('tasks[0].reviewFocus: expected at most 5 items'), JSON.stringify(r.errors));
+});
+
+// ═══════════════════════════════════════════════════════════════════
 // Summary
 // ═══════════════════════════════════════════════════════════════════
 
