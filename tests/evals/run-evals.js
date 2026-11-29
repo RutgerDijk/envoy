@@ -58,7 +58,7 @@ function sandboxGit(sandbox, args) {
 
 // setup.files are written first. With setup.git true, they are committed as
 // the base commit and setup.changes are committed on top, so a scenario can
-// pass HEAD~1 as "the base before the task" (#101 task-4).
+// pass HEAD~1 as "the base before the task".
 function applySetup(sandbox, setup) {
   if (!setup) return;
   writeFiles(sandbox, setup.files);

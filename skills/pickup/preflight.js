@@ -12,7 +12,7 @@
  * eval harness (and Claude reading the inline `!` substitution) can parse
  * the outcome.
  *
- * `--verify-affected <rev>` (#101 task-4) is the per-task affected check
+ * `--verify-affected <rev>` is the per-task affected check
  * that Step 13 runs before it marks a task done; see verifyAffected().
  */
 
