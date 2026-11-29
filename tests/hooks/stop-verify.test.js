@@ -314,6 +314,37 @@ test('a stale pending.<pid>.txt from a dead run is merged in', () => {
   assert.ok(!fs.existsSync(path.join(dir, '.envoy', 'stop-verify', `pending.${deadPid}.txt`)));
 });
 
+test('a working copy owned by a LIVE pid (a concurrent Stop) is neither merged nor deleted', () => {
+  const dir = makeRepo();
+  write(dir, 'src/c.js', 'c\n');
+  const live = path.join(dir, '.envoy', 'stop-verify', `pending.${process.pid}.txt`);
+  const liveText = JSON.stringify(path.join(dir, 'src/c.js')) + '\n';
+  write(dir, path.relative(dir, live), liveText);
+  edit(dir, 'src/a.js');
+  assert.strictEqual(stop(dir).code, 0);
+  assert.deepStrictEqual(runs(dir), [['src/a.js']], 'live copy must not be merged');
+  assert.strictEqual(fs.readFileSync(live, 'utf8'), liveText, 'live copy must stay untouched');
+});
+
+test('claimed copy that cannot be read is kept, not deleted', () => {
+  if (process.getuid && process.getuid() === 0) return; // root reads mode-000 files: cannot force the failure
+  const dir = makeRepo();
+  edit(dir, 'src/a.js');
+  const svDir = path.join(dir, '.envoy', 'stop-verify');
+  const before = fs.readFileSync(path.join(svDir, 'pending.txt'), 'utf8');
+  fs.chmodSync(path.join(svDir, 'pending.txt'), 0o000); // rename keeps the mode, so the copy is unreadable
+  const r = stop(dir);
+  assert.strictEqual(r.code, 0, r.stderr);
+  assert.strictEqual(runs(dir).length, 0);
+  const copies = fs.readdirSync(svDir).filter((f) => /^pending\.\d+\.txt$/.test(f));
+  assert.strictEqual(copies.length, 1, `copy must be kept: ${fs.readdirSync(svDir).join(',')}`);
+  fs.chmodSync(path.join(svDir, copies[0]), 0o644);
+  assert.strictEqual(fs.readFileSync(path.join(svDir, copies[0]), 'utf8'), before);
+  // control: once readable, the next Stop merges the dead run's copy and checks it
+  assert.strictEqual(stop(dir).code, 0);
+  assert.deepStrictEqual(runs(dir), [['src/a.js']]);
+});
+
 test('strict + ENVOY_OVERRIDE -> not blocked, override record logged, exit 0', () => {
   const dir = makeRepo();
   write(dir, 'FAIL', '');
@@ -323,6 +354,7 @@ test('strict + ENVOY_OVERRIDE -> not blocked, override record logged, exit 0', (
   assert.strictEqual(runs(dir).length, 1);
   const log = observeLog(dir);
   assert.ok(log.some((x) => x.kind === 'override' && x.hook === 'stop-verify'), JSON.stringify(log));
+  assert.deepStrictEqual(pending(dir).map((f) => path.basename(f)), ['a.js'], 'override path puts the entries back');
 });
 
 test('strict + ENVOY_OVERRIDE=0 -> still blocks (falsy string means off)', () => {
@@ -453,6 +485,7 @@ test('RED step (newest commit adds only test files) -> skips', () => {
   assert.strictEqual(r.code, 0, r.stderr);
   assert.strictEqual(runs(dir).length, 0);
   assert.deepStrictEqual(observeLog(dir), []);
+  assert.deepStrictEqual(pending(dir).map((f) => path.basename(f)), ['a.test.js'], 'RED skip puts the entries back');
   // control: once the pending edits leave the RED set, the same fixture is checked
   edit(dir, 'src/a.js');
   assert.strictEqual(stop(dir, { ENVOY_HOOK_PROFILE: 'strict' }).code, 2);
