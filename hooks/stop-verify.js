@@ -269,8 +269,12 @@ function run(rawInput) {
       return result.code;
     } finally {
       try {
-        if (keep && text) fs.appendFileSync(pendingPath, text, 'utf8');
-        fs.rmSync(copy, { force: true });
+        // keep with no text means the copy could not be read: leave it on
+        // disk so a later Stop merges it back (claimPending, dead pid).
+        if (!(keep && !text)) {
+          if (keep) fs.appendFileSync(pendingPath, text, 'utf8');
+          fs.rmSync(copy, { force: true });
+        }
       } catch { /* fail-open */ }
     }
   } catch {
