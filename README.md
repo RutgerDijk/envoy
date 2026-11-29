@@ -546,6 +546,8 @@ echo "=== Optional ===" && \
 
 MIT
 
+Envoy began as a fork of [github.com/obra/superpowers](https://github.com/obra/superpowers); both copyright notices and the MIT terms are in [LICENSE](LICENSE).
+
 ---
 
 *Built with Envoy - Professional development workflows for Claude Code*
