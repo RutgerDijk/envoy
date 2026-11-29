@@ -6,6 +6,10 @@ Announce: `Running Layer 1: AI Code Review...`
 
 **If you do not spawn an Agent tool call, STOP — do not proceed to Layer 2.**
 
+`$FINDINGS_CLI` below is the findings CLI defined in `SKILL.md` (section
+"4. Inputs produced by preflight"). Write it out in full in each Bash call;
+shell variables do not carry over between calls.
+
 `${KNOWN_PATTERNS}` is populated from preflight's `### Known patterns`
 output (preflight.js loads it via `lib/learning-loader.js` —
 confirmed review/CodeRabbit patterns filtered to the diff's detected
@@ -26,7 +30,34 @@ the changed files are NOT discovered. Paste the section body verbatim,
 including any cap line or "could not be computed" line — in the latter
 case the reviewer falls back to reading the diff directly.
 
-Spawn a fresh **Sonnet** agent with NO implementation context. The agent uses **iterative retrieval** to understand codebase context:
+In both prompts, replace `baseSha..headSha` with the range preflight
+printed, `<issue>` with the issue number, and `<stack-common-mistakes>`
+with the `## Common Mistakes` section paths of the detected stack profiles.
+
+### Step 1: Start the findings file
+
+Run, with the issue number and branch preflight printed from the pickup
+handoff:
+
+```bash
+$FINDINGS_CLI init . --issue <issue> --branch <branch>
+```
+
+`init` starts a new pass. On a re-run for the same branch it carries only
+rejected and waived findings forward.
+
+### Step 2: Dispatch the reviewers in the same message
+
+Always dispatch the code reviewer. When preflight's `### Security` section
+printed `securitySensitive: true`, also dispatch the security auditor, in
+the **same message** as the code reviewer (two Agent tool calls in one
+reply), so both run concurrently. When it printed `securitySensitive: false`,
+dispatch only the code reviewer and report the security auditor as
+`⊘ (not security-sensitive)`.
+
+Both are fresh **Sonnet** agents with NO implementation context. They are
+read-only. The code reviewer uses **iterative retrieval** to understand
+codebase context:
 
 ```
 Agent({
@@ -37,12 +68,14 @@ Agent({
 
   FIRST: Read contexts/iterative-retrieval.md for the retrieval protocol.
 
+  **Diff range:** baseSha..headSha
+
   **Pre-scored file relevance (from dependency analysis):**
   ${relevanceBriefing}
 
   Use these scores to guide your retrieval — start with 'full' and 'focused'
   files, then expand if needed:
-  1. Read git diff main...HEAD
+  1. Read git diff baseSha..headSha (if the range is unavailable: git diff main...HEAD)
   2. Read 'full' relevance files first, then 'focused' files
   3. If <3 files scored >=0.7 after reading pre-scored files, follow one more hop
   4. Stop when 3+ files have relevance >=0.7 or 3 cycles done
@@ -50,8 +83,8 @@ Agent({
   Report your retrieval context before reviewing.
 
   Also read:
-  - <spec-path> (acceptance criteria)
-  - <stack-common-mistakes> (patterns to check)
+  - The acceptance criteria: the "acceptance" lists of the task blocks in .envoy-tasks/<issue>.json
+  - The stack common mistakes: <stack-common-mistakes> (patterns to check)
 
   **Learnings (flag recurrences of known patterns; do not flag code that follows a team correction):**
   ${KNOWN_PATTERNS}
@@ -72,7 +105,7 @@ Agent({
 
   Tools allowed: Read, Grep, Glob ONLY (read-only review)
 
-  Output format:
+  Output format (your final message):
   **Retrieval context:**
   - <file> (<score>) — <reason>
 
@@ -87,10 +120,118 @@ Agent({
 })
 ```
 
+Only when preflight printed `securitySensitive: true` — in the same
+message as the code reviewer above:
+
+```
+Agent({
+  subagent_type: "envoy:security-audit",
+  model: "sonnet",
+  description: "Security audit of the diff",
+  prompt: `You are auditing the security of a diff. Context provided via files, not inline.
+
+  **Diff range:** baseSha..headSha
+  Read git diff baseSha..headSha and the code the changed lines reach.
+  Audit only that diff, not the whole repo.
+
+  **Pre-scored file relevance (from dependency analysis):**
+  ${relevanceBriefing}
+
+  Also read:
+  - The acceptance criteria: the "acceptance" lists of the task blocks in .envoy-tasks/<issue>.json
+  - The stack common mistakes: <stack-common-mistakes>
+
+  **Learnings (flag recurrences of known patterns; do not flag code that follows a team correction):**
+  ${KNOWN_PATTERNS}
+
+  Report a finding only when it names an actor, a failed control, a
+  crossed trust boundary and a concrete result.
+
+  Tools allowed: Read, Grep, Glob ONLY (read-only audit)
+
+  Output format (your final message): a JSON array in the finding shape of
+  lib/schemas/review-findings.json (the findings tool adds source from
+  --source security-audit). Each element has exactly "file", "line"
+  (integer >= 0), "claim", "what", "why", "fix", "ifSkipped" and "level"
+  ("issue" | "concern" | "note"). Output [] when nothing qualifies. Fence
+  it: exactly one fenced json block in the whole reply, containing the
+  array, and nothing after it.
+  `
+})
+```
+
+### Step 3: Save each reviewer's findings
+
+For each reviewer's final message, take the content of its single fenced
+json block and save it with the Write tool to
+`.envoy/review/reply-<source>.json` (`<source>` is `code-reviewer` or
+`security-audit`). Then add it to the findings file:
+
+```bash
+$FINDINGS_CLI add . .envoy/review/reply-code-reviewer.json --source code-reviewer
+$FINDINGS_CLI add . .envoy/review/reply-security-audit.json --source security-audit
+```
+
+`add` exits 0 and prints `added N finding(s)` when the reply is valid. It
+exits 1 and prints the schema errors when the reply is not valid JSON or
+not an array in the finding shape (a missing json block counts as invalid).
+
+**Invalid reply — retry once.** Send the reply back to the same reviewer
+once with SendMessage, quoting the printed schema errors and asking for the
+corrected array as one fenced json block. Save the new reply and run `add`
+again.
+
+**Second failure — record it, do not retry again.** If the second reply
+also fails, record ONE finding for that reviewer in the findings file and
+mark it `needs_validation`:
+
+1. Write `.envoy/review/reply-<source>.json` with this one-element array
+   (fill in the reviewer name):
+
+   ```json
+   [
+     {
+       "file": ".envoy/review/findings.json",
+       "line": 0,
+       "claim": "Reviewer <source> returned no valid findings JSON after one retry, so its review of this diff is missing.",
+       "what": "The <source> reply failed the findings schema twice.",
+       "why": "Its findings, if any, are not in the findings file.",
+       "fix": "Re-run the <source> review or review its focus areas by hand.",
+       "ifSkipped": "Defects that <source> would have found ship unreviewed.",
+       "level": "concern"
+     }
+   ]
+   ```
+
+2. Run `$FINDINGS_CLI add . .envoy/review/reply-<source>.json --source <source>`.
+3. Find the id of the finding just added (the last one with that source):
+
+   ```bash
+   node -e 'const d=require("./.envoy/review/findings.json");const f=d.findings.filter(x=>x.source===process.argv[1]);console.log(f[f.length-1].id)' <source>
+   ```
+
+4. Write `.envoy/review/verdict-<source>.json` and apply it:
+
+   ```json
+   [{ "id": "<id>", "verdict": "needs_validation", "question": "Reviewer <source> failed to return valid findings JSON twice. Re-run it or review its areas by hand?" }]
+   ```
+
+   ```bash
+   $FINDINGS_CLI verdicts . .envoy/review/verdict-<source>.json
+   ```
+
+Report the failed reviewer by name in the Layer 1 result.
+
+Now that security is no longer excluded for the code reviewer, the same
+defect can arrive from both reviewers. Do not dedupe here; the refuter
+step that follows both reviewers handles duplicates.
+
 ## Apply Fixes from Layer 1
 
-Take the single fenced json block from the reviewer's reply and parse it as
-the findings array; act on its findings.
+The findings come from `.envoy/review/findings.json`, not from the reviewer
+text. Each reviewer's single fenced json block was saved to a temp file in
+Step 3 and `$FINDINGS_CLI add` parsed it into the findings file; act on the
+findings it holds.
 
 For each finding:
 - **Obvious fixes** — apply immediately

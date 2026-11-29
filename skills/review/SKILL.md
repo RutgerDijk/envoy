@@ -15,6 +15,7 @@ allowed-tools:
   - Glob
   - Skill
   - Agent
+  - SendMessage
   - WebFetch
 model: opus
 context: fork
@@ -103,6 +104,18 @@ The inline `## Briefing` at the top of this skill runs `preflight.js`, which:
 - Prints `### Complexity` — `FILE_COUNT`, `LINE_COUNT` and `TIER` for `baseSha..headSha` (step 3 reads the tier from here)
 - Prints `### Known patterns` (confirmed patterns + team corrections via `lib/learning-loader.js`) — fills `${KNOWN_PATTERNS}` in `layers/ai-review.md`
 - Prints `### File relevance` — the files changed in `baseSha..headSha` plus the files they import, scored by `lib/relevance-scorer.js` (`scoreTaskRelevance` + `formatForPrompt`; heat decays per import hop, maxDepth 3, walk capped at 200 files) — fills `${relevanceBriefing}` in `layers/ai-review.md`. Forward walk only: files that import the changed files are not discovered. If git or the diff range is unavailable it says relevance could not be computed; the STATUS tier is unaffected
+
+**Findings CLI.** Layer 1 records reviewer findings in
+`.envoy/review/findings.json` through the plugin's findings CLI. In
+`layers/*.md`, `$FINDINGS_CLI` stands for this command (layer files get no
+`${CLAUDE_SKILL_DIR}` substitution, and consumer repos have no `lib/`):
+
+```
+$FINDINGS_CLI  =  node "${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}/lib/review-findings.js"
+```
+
+Write it out in full in each Bash call; shell variables do not carry over
+between calls.
 
 You do NOT need to invoke library utilities yourself — preflight is the
 single source of truth for relevance scoring, stack detection, and review
@@ -276,7 +289,7 @@ pickup → review → finalize
 
 **Spawns (leaf subagents only — no nested spawning):**
 - Layer 0.5: fresh cleanup agent (inline prompt)
-- Layer 1: `envoy:code-reviewer`
+- Layer 1: `envoy:code-reviewer`, plus `envoy:security-audit` in the same message (when securitySensitive)
 
 **Invokes (via Skill tool):**
 - Layer 2: `envoy:visual-review`
