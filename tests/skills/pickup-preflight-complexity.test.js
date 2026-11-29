@@ -430,7 +430,9 @@ test('prompts.md expresses the implementer prompt as buildAgentPrompt parameters
     assert.ok(impl.includes(inj), `maps ${inj}`);
   }
   assert.ok(/Reference.*first/i.test(impl) && /ledger/i.test(impl), 'states the trim order and the ledger record');
-  assert.ok(/advisory/i.test(impl), 'model tier is advisory');
+  // #100 task-16: the model is named on the dispatch, not advisory text.
+  assert.ok(!/advisory text only/i.test(impl), 'model tier is no longer advisory');
+  assert.ok(/model: "opus"/.test(impl), 'implementer dispatch names model: "opus"');
 });
 
 test('the test command lives in a never-trimmed section (constraints), not context/reference', () => {
