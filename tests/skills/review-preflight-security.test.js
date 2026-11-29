@@ -71,9 +71,9 @@ function writeHandoff(dir, baseSha, headSha) {
   }));
 }
 
-function runPreflight(cwd) {
+function runPreflight(cwd, repoRoot = REPO_ROOT) {
   const home = makeTmpDir('review-security-home-');
-  const env = { ...process.env, ENVOY_REPO_ROOT: REPO_ROOT, HOME: home, USERPROFILE: home };
+  const env = { ...process.env, ENVOY_REPO_ROOT: repoRoot, HOME: home, USERPROFILE: home };
   delete env.ENVOY_HOOK_PROFILE;
   let out;
   try {
@@ -86,7 +86,8 @@ function runPreflight(cwd) {
 }
 
 function securityFlag(out) {
-  const m = out.match(/### Security\n\n?securitySensitive: (true|false)/);
+  // The flag line is exact: nothing after the value (task-12 parses it).
+  const m = out.match(/### Security\n\n?securitySensitive: (true|false)$/m);
   return m ? m[1] === 'true' : null;
 }
 
@@ -96,7 +97,7 @@ function activeSkill(dir) {
 
 // Base repo: a React app with an untouched controller and README, so
 // repo-level stack detection sees react + typescript.
-function fixture(changes, { deletes = [] } = {}) {
+function fixture(changes, { deletes = [], renames = [] } = {}) {
   const dir = makeTmpDir();
   git(dir, ['init', '-q']);
   git(dir, ['config', 'commit.gpgsign', 'false']);
@@ -109,6 +110,10 @@ function fixture(changes, { deletes = [] } = {}) {
   const baseSha = commitAll(dir, 'base');
   for (const [rel, content] of Object.entries(changes)) writeFile(dir, rel, content);
   for (const rel of deletes) fs.rmSync(path.join(dir, rel));
+  for (const [from, to] of renames) {
+    fs.mkdirSync(path.dirname(path.join(dir, to)), { recursive: true });
+    git(dir, ['mv', from, to]);
+  }
   const headSha = commitAll(dir, 'change');
   writeHandoff(dir, baseSha, headSha);
   return dir;
@@ -154,7 +159,26 @@ test('degraded path still prints ### Security, failing closed when the diff cann
   const { status, out } = runPreflight(dir);
   assert.strictEqual(status, 'degraded', out);
   assert.strictEqual(securityFlag(out), true, `expected fail-closed securitySensitive: true\n${out}`);
-  assert.ok(/### Security\n\n?securitySensitive: true \(/.test(out), `expected a one-line reason\n${out}`);
+  assert.ok(/### Security\n\n?securitySensitive: true\n.*could not be computed/.test(out), `expected a one-line reason on the next line\n${out}`);
+  assert.strictEqual(activeSkill(dir).securitySensitive, true);
+});
+
+test('diff that renames an auth file out of auth/ -> securitySensitive: true', () => {
+  expectFlag(fixture({}, { renames: [['src/auth/legacy.ts', 'src/lib/legacy.ts']] }), true);
+});
+
+// A plugin copy whose stacks/ directory is empty: no globs load at all,
+// which can only be a load failure (security is always a candidate), so
+// the flag fails closed instead of reading false.
+test('no Sensitive Paths globs can be loaded -> fail closed with securitySensitive: true', () => {
+  const pluginCopy = makeTmpDir('review-security-plugin-');
+  fs.cpSync(path.join(REPO_ROOT, 'lib'), path.join(pluginCopy, 'lib'), { recursive: true });
+  fs.cpSync(path.join(REPO_ROOT, 'skills', 'review'), path.join(pluginCopy, 'skills', 'review'), { recursive: true });
+  fs.mkdirSync(path.join(pluginCopy, 'stacks'));
+  const dir = fixture({ 'src/components/Button.tsx': 'export const Button = () => 2;\n' });
+  const { status, out } = runPreflight(dir, pluginCopy);
+  assert.strictEqual(status, 'ok', out);
+  assert.strictEqual(securityFlag(out), true, `expected fail-closed securitySensitive: true\n${out}`);
   assert.strictEqual(activeSkill(dir).securitySensitive, true);
 });
 

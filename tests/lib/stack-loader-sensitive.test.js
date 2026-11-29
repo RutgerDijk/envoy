@@ -153,6 +153,16 @@ test('an ordinary React component matches no glob of react, typescript or securi
   }
 });
 
+// A full-stack TS repo (react + typescript + api-patterns + jwt-oauth +
+// security): ordinary routes, config, design tokens and data hooks are not
+// security-sensitive, so the flag does not fire on every frontend diff.
+test('ordinary routes, config, design tokens and data hooks match no glob of the union set', () => {
+  const globs = stackLoader.sensitivePathGlobs(['react', 'typescript', 'api-patterns', 'jwt-oauth', 'security'], STACKS_DIR);
+  for (const f of ['src/routes/Home.tsx', 'src/config/theme.ts', 'src/styles/design-tokens.ts', 'src/api/useTodos.ts', 'src/hooks/useTodos.ts']) {
+    assert.strictEqual(stackLoader.matchesSensitivePath(f, globs), false, `${f} must not be sensitive`);
+  }
+});
+
 test('controller, auth file and .env are sensitive under their stacks', () => {
   const dotnet = stackLoader.sensitivePathGlobs(['dotnet', 'api-patterns', 'security'], STACKS_DIR);
   assert.strictEqual(stackLoader.matchesSensitivePath('src/Controllers/UserController.cs', dotnet), true);
