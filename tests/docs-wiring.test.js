@@ -218,6 +218,15 @@ test('Skills-Reference lists brainstorm as a rigid skill', () => {
   assert.ok(flexible && !flexible[0].includes('`brainstorm`'), 'brainstorm must not be under Flexible skills');
 });
 
+test('Skills-Reference Rigid and Flexible lists name every skill folder explicitly', () => {
+  const s = squash(read(SR));
+  const lists = (s.match(/\*\*Rigid skills\*\*[^*]*/) || [''])[0] + (s.match(/\*\*Flexible skills\*\*[^#]*/) || [''])[0];
+  assert.ok(!/other skills/.test(lists), 'the Flexible list must be explicit');
+  for (const d of fs.readdirSync(path.join(ROOT, 'skills'), { withFileTypes: true })) {
+    if (d.isDirectory()) assert.ok(lists.includes(`\`${d.name}\``), `${d.name} is in neither list`);
+  }
+});
+
 test('Hooks.md worktree-remove safe form points at worktree-state.js changes', () => {
   const row = read('docs/wiki/Hooks.md').split('\n').find(l => l.startsWith('| `git worktree remove --force`'));
   assert.ok(row, 'expected the git worktree remove row');

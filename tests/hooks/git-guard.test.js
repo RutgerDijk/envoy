@@ -144,8 +144,8 @@ const BLOCKED = [
   ['git stash drop', /git stash list/],
   ['git stash drop stash@{0}', /git stash list/],
   ['git stash clear', /git stash list/],
-  ['git worktree remove --force ../wt', /status/],
-  ['git worktree remove -f ../wt', /status/],
+  ['git worktree remove --force ../wt', /worktree-state\.js changes <path>/],
+  ['git worktree remove -f ../wt', /worktree-state\.js changes <path>/],
   // global options before the subcommand
   ['git -C /tmp/repo reset --hard', /git stash push -u/],
   ['git --no-pager checkout .', /name the paths/i],
