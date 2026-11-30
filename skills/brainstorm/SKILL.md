@@ -139,16 +139,24 @@ cat > /tmp/envoy-tasks-payload.json <<'TASKS_EOF'
 TASKS_EOF
 ```
 
-**Builder check (step 1b).** After the payload is drafted and before the
-issue is created (step 2), run the builder check in
-`steps/builder-check.md`: a fresh agent reads the payload as its implementer and returns open questions,
-untestable behaviour lines, and proposed `constraints` / `reviewFocus`. Put
-each question to the user through AskUserQuestion, one question per call;
-update the payload; run the check again if needed — at most two runs in
-total. Paths
-for the check:
+**Step 1b — Builder check.** After the payload is drafted and before the
+issue is created (step 2), run the builder check in `steps/builder-check.md`.
+A fresh agent reads the payload as its implementer and returns open
+questions, untestable behaviour lines, and proposed `constraints` /
+`reviewFocus`. Put each question to the user through AskUserQuestion, one
+question per call; update the payload; run the check again if needed — at
+most two runs in total. The check uses these paths:
 - payload file: `/tmp/envoy-tasks-payload.json`
 - schema path: `${CLAUDE_SKILL_DIR}/../../lib/schemas/tasks.json`
+
+**Step 1c — Validate the payload.** After all builder-check edits, validate
+the payload file against the schema. On failure, fix the payload and validate
+again until it passes. Never create the issue with an invalid payload.
+
+```bash
+# 1c. Validate the payload (schema + spec fields; writes nothing). Must exit 0.
+node "${CLAUDE_SKILL_DIR}/write-tasks.js" --check /tmp/envoy-tasks-payload.json
+```
 
 ```bash
 # 2. Create the issue with Overview/Architecture/Acceptance — NOT the task list yet.
@@ -197,8 +205,9 @@ $TASKS_MD"
 
 Same payload and `write-tasks.js` call as above, with `ISSUE_NUMBER` set to the
 issue from preflight. Skip step 2/2b (preflight already wrote session.json).
-Run the builder check (`steps/builder-check.md`, step 1b above) on the drafted
-payload before the issue edit below.
+Before the issue edit below, run Step 1b — Builder check
+(`steps/builder-check.md`) and Step 1c — Validate the payload
+(`write-tasks.js --check`) from Phase 4 on the drafted payload.
 The original issue text stays at the top; the design and rendered tasks are
 appended below it. Use `--body-file`, never an inline `--body`.
 

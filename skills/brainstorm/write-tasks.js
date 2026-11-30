@@ -6,11 +6,16 @@
  *
  * Usage:
  *   node write-tasks.js <issueNumber> <tasksJsonPath>
+ *   node write-tasks.js --check <tasksJsonPath>
  *
  * Reads the JSON file at <tasksJsonPath> (the payload brainstorm drafted
  * for the issue body), validates it against lib/schemas/tasks.json, and
  * writes the local (gitignored) .envoy-tasks/<issueNumber>.json. The issue's
  * embedded block is the durable copy; pickup rematerializes the file from it.
+ *
+ * --check runs the same schema and spec-field checks before the issue exists
+ * (a placeholder issue number stands in when the payload has none) and writes
+ * nothing.
  *
  * Exits 0 on success, 1 on validation failure or I/O error.
  */
@@ -32,35 +37,19 @@ function fail(msg) {
   process.exit(1);
 }
 
-function main() {
-  const [, , issueArg, tasksJsonPath] = process.argv;
-  if (!issueArg || !tasksJsonPath) {
-    fail('Usage: write-tasks.js <issueNumber> <tasksJsonPath>');
-  }
-
-  const issueNumber = Number(issueArg);
-  if (!Number.isFinite(issueNumber) || issueNumber <= 0) {
-    fail(`invalid issueNumber: ${issueArg}`);
-  }
-
+function readPayload(tasksJsonPath) {
   if (!fs.existsSync(tasksJsonPath)) {
     fail(`tasks JSON not found: ${tasksJsonPath}`);
   }
-
-  let payload;
   try {
-    payload = JSON.parse(fs.readFileSync(tasksJsonPath, 'utf8'));
+    return JSON.parse(fs.readFileSync(tasksJsonPath, 'utf8'));
   } catch (err) {
     fail(`invalid JSON in ${tasksJsonPath}: ${err.message}`);
   }
+}
 
-  // Ensure the issueNumber is embedded in the payload.
-  if (payload.issueNumber && payload.issueNumber !== issueNumber) {
-    fail(`issueNumber mismatch: CLI ${issueNumber}, payload ${payload.issueNumber}`);
-  }
-  payload.issueNumber = issueNumber;
-  payload.$schemaVersion = payload.$schemaVersion || '1';
-
+// Schema validation, then spec-field enforcement. Exits 1 on the first that fails.
+function checkPayload(payload) {
   const result = validate('tasks', payload);
   if (!result.valid) {
     process.stderr.write('write-tasks: schema validation failed:\n');
@@ -76,6 +65,43 @@ function main() {
     for (const e of spec.errors) process.stderr.write(`  - ${e}\n`);
     process.exit(1);
   }
+}
+
+function check(tasksJsonPath) {
+  if (!tasksJsonPath) fail('Usage: write-tasks.js --check <tasksJsonPath>');
+  const payload = readPayload(tasksJsonPath);
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    fail(`payload in ${tasksJsonPath} is not a JSON object`);
+  }
+  // The issue does not exist yet; a placeholder number satisfies the schema.
+  if (payload.issueNumber === undefined) payload.issueNumber = 1;
+  payload.$schemaVersion = payload.$schemaVersion || '1';
+  checkPayload(payload);
+  process.stderr.write(`write-tasks: ${tasksJsonPath} is valid (${(payload.tasks || []).length} tasks)\n`);
+}
+
+function main() {
+  const [, , issueArg, tasksJsonPath] = process.argv;
+  if (issueArg === '--check') return check(tasksJsonPath);
+  if (!issueArg || !tasksJsonPath) {
+    fail('Usage: write-tasks.js <issueNumber> <tasksJsonPath>');
+  }
+
+  const issueNumber = Number(issueArg);
+  if (!Number.isFinite(issueNumber) || issueNumber <= 0) {
+    fail(`invalid issueNumber: ${issueArg}`);
+  }
+
+  const payload = readPayload(tasksJsonPath);
+
+  // Ensure the issueNumber is embedded in the payload.
+  if (payload.issueNumber && payload.issueNumber !== issueNumber) {
+    fail(`issueNumber mismatch: CLI ${issueNumber}, payload ${payload.issueNumber}`);
+  }
+  payload.issueNumber = issueNumber;
+  payload.$schemaVersion = payload.$schemaVersion || '1';
+
+  checkPayload(payload);
 
   const outDir = path.join(process.cwd(), '.envoy-tasks');
   fs.mkdirSync(outDir, { recursive: true });
