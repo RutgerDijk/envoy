@@ -49,7 +49,7 @@ Differences from the normal flow (everything else is identical):
 2. Ask questions **one at a time** to refine the idea. Use the
    AskUserQuestion tool, one question per call, recommended option first.
    Never type a question as prose.
-3. Prefer multiple choice questions when possible
+3. The AskUserQuestion options are the multiple choice: give 2–4 options.
 4. Focus on: purpose, constraints, success criteria, affected areas
 
 ### Phase 1.5: Repo Exploration
@@ -303,6 +303,6 @@ Then announce:
 ## Key Principles
 
 - **One question at a time** — Don't overwhelm
-- **Multiple choice preferred** — Easier to answer
+- **Multiple choice preferred** — 2–4 AskUserQuestion options, easier to answer
 - **YAGNI ruthlessly** — Remove unnecessary features
 - **The issue IS the design doc** — No separate spec files

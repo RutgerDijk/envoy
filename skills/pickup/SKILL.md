@@ -58,7 +58,7 @@ This skill loads the following discipline files once and injects them verbatim i
 - `contexts/discipline-scope.md` — Scope Iron Law (spec is contract)
 - `contexts/discipline-tdd.md` — TDD Iron Law (no production code without failing test first)
 - `contexts/discipline-blocker.md` — Blocker Protocol
-- `contexts/discipline-task-granularity.md` — one task per implementer context window
+- `contexts/discipline-task-granularity.md` — one task = what one implementer finishes in one context window
 - `contexts/execution-announce.md` — announcement discipline
 
 ```bash

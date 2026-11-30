@@ -69,13 +69,13 @@ continue to Step 1c in SKILL.md Phase 4.
 
 ## Second run
 
-If the first run returned questions or untestable lines, update the payload
-with the answers and untestable-line edits only (constraints and reviewFocus
-wait for the gate) and run the same dispatch again. The check runs at most two times in total.
-After the second run, put any remaining questions to the user (still one per
-call) and fix any remaining untestable lines as above, but do not run a third
-check. Constraints and reviewFocus from run 2 are merged with run 1's: keep
-every distinct line once, then trim each reviewFocus list to 5 lines again.
+If the first run returned questions or untestable lines, rewrite the payload
+as "Before each run" says and run the same dispatch again. The check runs at
+most two times in total. After the second run, put any remaining questions to
+the user (still one per call) and fix any remaining untestable lines as
+above, but do not run a third check. Constraints and reviewFocus from run 2
+are merged with run 1's: keep every distinct line once, then trim each
+reviewFocus list to 5 lines again.
 
 If the first run returned no questions and no untestable lines, one run is
 enough.
