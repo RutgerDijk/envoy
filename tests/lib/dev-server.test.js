@@ -189,6 +189,27 @@ test('resolveUrl: reads server.port from vite.config.ts', () => {
   assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:4173');
 });
 
+test('resolveUrl: vite server.port skips a nested hmr.port and a proxy block before it', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, 'package.json', { scripts: { dev: 'vite' } });
+  fs.writeFileSync(path.join(dir, 'vite.config.js'),
+    "export default {\n  server: {\n    hmr: { port: 24678 },\n    proxy: { '/api': { target: 'http://localhost:8080' } },\n    port: 4400,\n  },\n};\n");
+  assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:4400');
+});
+
+test('resolveUrl: a vite dev script without a port means Vite default 5173', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, 'package.json', { scripts: { dev: 'vite' } });
+  assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:5173');
+});
+
+test('resolveUrl: a vite.config without server.port means Vite default 5173', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, 'package.json', { scripts: { dev: 'run-p dev:*' } });
+  fs.writeFileSync(path.join(dir, 'vite.config.ts'), 'export default { plugins: [] };\n');
+  assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:5173');
+});
+
 test('resolveUrl: a next dev script without a port flag means Next default 3000', () => {
   const dir = makeTmpDir();
   writeJson(dir, 'package.json', { scripts: { dev: 'next dev' } });
