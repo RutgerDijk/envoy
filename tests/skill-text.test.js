@@ -1883,7 +1883,8 @@ test('review visual layer: a second fix or recapture answer is unresolved, not p
 
 test('verification gives a concrete frontend detection rule', () => {
   const t = read(VERIFY_REL).replace(/\s+/g, ' ');
-  const rule = t.match(/has a frontend when[^.]*\./i);
+  // The rule names file names, so it runs to the sentence end, not the first dot.
+  const rule = t.match(/has a frontend when.*?\.(?= [A-Z]|$)/i);
   assert.ok(rule, 'states "has a frontend when ..."');
   const r = rule[0];
   assert.ok(/package\.json/.test(r) && /`dev`/.test(r) && /`start`/.test(r), 'package.json with a dev or start script');
