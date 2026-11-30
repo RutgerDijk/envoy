@@ -161,12 +161,15 @@ With no list, the CLI prints a note and changes nothing.
 ```bash
 # Preflight wrote the task file in the main checkout and Step 4 moved only .envoy/,
 # so copy it into the worktree when it is not here (.envoy-tasks/ is gitignored).
-[ -f .envoy-tasks/<N>.json ] || { mkdir -p .envoy-tasks && cp "$(git rev-parse --path-format=absolute --git-common-dir)/../.envoy-tasks/<N>.json" .envoy-tasks/; }
-node "${CLAUDE_SKILL_DIR}/../../lib/out-of-scope.js" append <N> .envoy-tasks/<N>.json
-# Commit only when the append changed the file — a second pickup run makes no empty commit.
-# The pathspec keeps anything else that is staged out of this commit.
-if [ -f docs/out-of-scope.md ]; then
-  git add -- docs/out-of-scope.md
-  git diff --cached --quiet -- docs/out-of-scope.md || git commit -m "docs: record what #<N> leaves out" -- docs/out-of-scope.md
-fi
+# One && chain: a failed copy or a failed node command stops it before the commit.
+# Commit only when the append changed the file — a second pickup run makes no empty
+# commit — and the pathspec keeps anything else that is staged out of this commit.
+[ -f .envoy-tasks/<N>.json ] || { mkdir -p .envoy-tasks && cp "$(git rev-parse --path-format=absolute --git-common-dir)/../.envoy-tasks/<N>.json" .envoy-tasks/; } && node "${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}/lib/out-of-scope.js" append <N> .envoy-tasks/<N>.json && {
+  [ ! -f docs/out-of-scope.md ] || {
+    git add -- docs/out-of-scope.md &&
+    { git diff --cached --quiet -- docs/out-of-scope.md || git commit -m "docs: record what #<N> leaves out" -- docs/out-of-scope.md; }
+  }
+}
 ```
+
+If the copy fails, or if the node command exits non-zero, stop and report; do not continue to task 1.
