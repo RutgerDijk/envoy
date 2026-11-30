@@ -263,7 +263,7 @@ Watch for these redirections from the user:
 | **1. Root Cause** | Read errors, reproduce, check changes, gather evidence | ONE command that fails deterministically, runs in seconds, minimised (no command possible: nearest check + user's OK) |
 | **2. Pattern** | Find working examples, compare | Identify differences |
 | **3. Hypothesis** | Form one theory at a time, test minimally | Confirmed or new hypothesis |
-| **4. Implementation** | Phase 1 command becomes the test, fix, remove `[DEBUG-<id>]` lines | Bug resolved, tests pass, commit states the hypothesis |
+| **4. Implementation** | remove `[DEBUG-<id>]` lines, Phase 1 command becomes the test, fix | Bug resolved, tests pass, commit states the hypothesis |
 
 ## Supporting Techniques
 
