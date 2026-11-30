@@ -1844,6 +1844,18 @@ test('review visual layer captures two widths and uses the visual-review judge',
   assert.ok(/visual-layer-skip/.test(t), 'keeps the skip/observe-log section');
 });
 
+test('visual-review sets 375 through an emulate viewport and confirms window.innerWidth, since Chrome may refuse a narrow window', () => {
+  const t = read(VR_REL).replace(/\s+/g, ' ');
+  assert.ok(/emulate/.test(t) && /viewport: "375x/.test(t), 'emulate with viewport "375x..."');
+  assert.ok(/window\.innerWidth/.test(t) && /\b375\b[^.]*innerWidth|innerWidth[^.]*\b375\b/.test(t), 'confirms innerWidth is 375');
+  assert.ok(/pageId/.test(t), 'tool blocks carry the required pageId');
+});
+
+test('verification asks for the frontend URL only when the change has a frontend to check', () => {
+  const t = read(VERIFY_REL).replace(/\s+/g, ' ');
+  assert.ok(/no frontend[^.]*skip/i.test(t), 'a repo or change with no frontend skips the frontend check instead of asking');
+});
+
 test('visual-review SKILL.md stays below 20000 bytes', () => {
   const size = Buffer.byteLength(read(VR_REL), 'utf8');
   assert.ok(size < 20000, `SKILL.md is ${size} bytes`);
