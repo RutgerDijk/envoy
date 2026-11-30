@@ -1,0 +1,392 @@
+#!/usr/bin/env node
+// ABOUTME: Tests lib/pr-evidence.js --pr-body: review evidence (layers, waivers) and the reversibility line for the PR body.
+// ABOUTME: Uses temp git repos with a Migrations/ commit versus a plain commit; covers hotfix --verification and sanitising (#100 task-21).
+
+const assert = require('assert');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { execFileSync, spawnSync } = require('child_process');
+
+let passed = 0;
+let failed = 0;
+
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+    process.stdout.write(`  \x1b[32m✓\x1b[0m ${name}\n`);
+  } catch (err) {
+    failed++;
+    process.stdout.write(`  \x1b[31m✗\x1b[0m ${name}\n    ${err.message}\n`);
+  }
+}
+
+function section(name) {
+  process.stdout.write(`\n\x1b[1m${name}\x1b[0m\n`);
+}
+
+const ROOT = path.join(__dirname, '..', '..');
+const SCRIPT = path.join(ROOT, 'lib', 'pr-evidence.js');
+const { oneWayRules } = require(path.join(ROOT, 'lib', 'stack-loader'));
+
+const GIT_ID = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false'];
+
+function git(dir, args) {
+  return execFileSync('git', [...GIT_ID, ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+}
+
+function write(dir, rel, content) {
+  const file = path.join(dir, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+}
+
+function commit(dir, rel, content, msg) {
+  write(dir, rel, content);
+  git(dir, ['add', '--', rel]);
+  git(dir, ['commit', '-q', '-m', msg]);
+  return git(dir, ['rev-parse', 'HEAD']);
+}
+
+/**
+ * main: A (root: App.csproj with EF + README)
+ * feature (checked out): B (Migrations file), C (plain file)
+ */
+function makeRepo() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-evidence-')));
+  git(dir, ['init', '-q', '-b', 'main']);
+  write(dir, '.gitignore', '.envoy/\n');
+  git(dir, ['add', '--', '.gitignore']);
+  const A = commit(dir, 'App.csproj', '<Project><PackageReference Include="Microsoft.EntityFrameworkCore" /></Project>\n', 'A');
+  git(dir, ['checkout', '-q', '-b', 'feature']);
+  const B = commit(dir, 'src/Data/Migrations/001_Init.cs', '// migration\n', 'B');
+  const C = commit(dir, 'src/Plain.cs', '// plain\n', 'C');
+  return { dir, A, B, C };
+}
+
+function withRepo(fn) {
+  const repo = makeRepo();
+  try {
+    fn(repo);
+  } finally {
+    fs.rmSync(repo.dir, { recursive: true, force: true });
+  }
+}
+
+function handoff(commitShas, extra = {}) {
+  const h = {
+    $schemaVersion: '1',
+    issueNumber: 100,
+    branch: 'feature',
+    reviewStatus: 'approved',
+    layers: [
+      { name: 'tests', status: 'passed' },
+      { name: 'ai-review', status: 'fixed', findings: 3, waived: 1, rejected: 1, note: 'two fixed' },
+      { name: 'visual', status: 'skipped' },
+    ],
+    ...extra,
+  };
+  if (commitShas) h.commitShas = commitShas;
+  return h;
+}
+
+function writeHandoff(dir, h) {
+  write(dir, '.envoy/review/handoff-to-finalize.json', JSON.stringify(h, null, 2));
+}
+
+function finding(id, extra = {}) {
+  return {
+    id,
+    source: 'code-reviewer',
+    file: 'src/Plain.cs',
+    line: 12,
+    claim: 'null check missing',
+    what: 'w',
+    why: 'y',
+    fix: 'f',
+    ifSkipped: 's',
+    level: 'concern',
+    verdict: 'confirmed',
+    tier: 'reflex',
+    ...extra,
+  };
+}
+
+function writeFindings(dir, findings) {
+  write(dir, '.envoy/review/findings.json', JSON.stringify({
+    $schemaVersion: '1', issueNumber: 100, branch: 'feature', pass: 1, findings,
+  }, null, 2));
+}
+
+function run(dir, args, cwd = dir) {
+  const r = spawnSync('node', [SCRIPT, ...args], { cwd, encoding: 'utf8' });
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
+/** Text of a `## <name>` section up to the next `## ` heading at line start. */
+function sectionText(out, name) {
+  const start = out.indexOf(`## ${name}\n`);
+  if (start === -1) return null;
+  const rest = out.slice(start + name.length + 4);
+  const next = rest.search(/^## /m);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+const EF_MIGRATION_REASON = (() => {
+  if (typeof oneWayRules !== 'function') return null;
+  const rule = oneWayRules(['entity-framework']).find((r) => /Migrations/i.test(r.glob));
+  return rule ? rule.reason : null;
+})();
+
+// ═══════════════════════════════════════════════════════════════════
+
+section('output shape');
+
+test('entity-framework has a Migrations one-way rule to test against', () => {
+  assert.ok(EF_MIGRATION_REASON, 'stacks/entity-framework.md needs a **/Migrations/** one-way rule');
+});
+
+test('prints a leading blank line, ## Review evidence, then ## Reversibility; exit 0', () => {
+  withRepo(({ dir, C }) => {
+    writeHandoff(dir, handoff([C]));
+    const r = run(dir, ['--pr-body', dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.stdout.startsWith('\n## Review evidence\n'), JSON.stringify(r.stdout.slice(0, 40)));
+    assert.ok(r.stdout.indexOf('## Review evidence') < r.stdout.indexOf('## Reversibility'));
+    assert.strictEqual((r.stdout.match(/^## /gm) || []).length, 2, 'exactly two headings');
+  });
+});
+
+section('review evidence from the handoff and findings');
+
+test('one line per layer with status and counts', () => {
+  withRepo(({ dir, C }) => {
+    writeHandoff(dir, handoff([C]));
+    const ev = sectionText(run(dir, ['--pr-body', dir]).stdout, 'Review evidence');
+    assert.ok(/approved/.test(ev), ev);
+    const lines = ev.split('\n');
+    const tests = lines.filter((l) => /\btests\b/.test(l) && /passed/.test(l));
+    assert.strictEqual(tests.length, 1, ev);
+    const ai = lines.find((l) => /ai-review/.test(l));
+    assert.ok(ai && /fixed/.test(ai) && /findings 3/.test(ai) && /waived 1/.test(ai) && /rejected 1/.test(ai), ai);
+    assert.ok(/two fixed/.test(ai), 'note shown');
+    assert.ok(lines.some((l) => /visual/.test(l) && /skipped/.test(l)), ev);
+  });
+});
+
+test('waived findings are listed with id, file:line, claim and reason', () => {
+  withRepo(({ dir, C }) => {
+    writeHandoff(dir, handoff([C]));
+    writeFindings(dir, [
+      finding('code-reviewer-1-1', { resolution: 'waived', waiverReason: 'covered by the integration test' }),
+      finding('code-reviewer-1-2', { resolution: 'fixed', commitSha: 'abc1234', claim: 'fixed one' }),
+      finding('code-reviewer-1-3', { verdict: 'rejected', resolution: 'open', claim: 'rejected one' }),
+    ]);
+    const ev = sectionText(run(dir, ['--pr-body', dir]).stdout, 'Review evidence');
+    const line = ev.split('\n').find((l) => l.includes('code-reviewer-1-1'));
+    assert.ok(line, ev);
+    assert.ok(line.includes('src/Plain.cs:12'), line);
+    assert.ok(line.includes('null check missing'), line);
+    assert.ok(line.includes('covered by the integration test'), line);
+    assert.ok(!ev.includes('code-reviewer-1-2'), 'fixed finding not listed as waived');
+    assert.ok(!ev.includes('code-reviewer-1-3'), 'rejected finding not listed as waived');
+  });
+});
+
+test('no waived findings says so', () => {
+  withRepo(({ dir, C }) => {
+    writeHandoff(dir, handoff([C]));
+    writeFindings(dir, [finding('code-reviewer-1-1', { resolution: 'fixed' })]);
+    const ev = sectionText(run(dir, ['--pr-body', dir]).stdout, 'Review evidence');
+    assert.ok(/waived[^\n]*none/i.test(ev), ev);
+  });
+});
+
+test('an invalid findings.json still prints the layer lines and exits 0', () => {
+  withRepo(({ dir, C }) => {
+    writeHandoff(dir, handoff([C]));
+    write(dir, '.envoy/review/findings.json', '{ not json');
+    const r = run(dir, ['--pr-body', dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    const ev = sectionText(r.stdout, 'Review evidence');
+    assert.ok(/ai-review/.test(ev) && /findings 3/.test(ev), ev);
+    assert.ok(/findings file/i.test(ev), 'says the findings file could not be read');
+  });
+});
+
+test('an invalid handoff prints a short line, still computes reversibility, exits 0', () => {
+  withRepo(({ dir }) => {
+    write(dir, '.envoy/review/handoff-to-finalize.json', '{ broken');
+    const r = run(dir, ['--pr-body', dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(/handoff/i.test(sectionText(r.stdout, 'Review evidence')), r.stdout);
+    assert.ok(/^(two-way|one-way: )/m.test(sectionText(r.stdout, 'Reversibility')), r.stdout);
+  });
+});
+
+section('reversibility from the handoff commit range');
+
+test('two-way when the commit range touches only plain files', () => {
+  withRepo(({ dir, C }) => {
+    writeHandoff(dir, handoff([C]));
+    const rev = sectionText(run(dir, ['--pr-body', dir]).stdout, 'Reversibility');
+    assert.ok(/^two-way$/m.test(rev), rev);
+    assert.ok(!/one-way/.test(rev), rev);
+  });
+});
+
+test('one-way with the reason from the matching glob (newest-first commitShas)', () => {
+  withRepo(({ dir, B, C }) => {
+    writeHandoff(dir, handoff([C, B]));
+    const rev = sectionText(run(dir, ['--pr-body', dir]).stdout, 'Reversibility');
+    assert.ok(rev.split('\n').some((l) => l.startsWith(`one-way: ${EF_MIGRATION_REASON}`)), rev);
+    assert.ok(rev.includes('src/Data/Migrations/001_Init.cs'), 'names the matching file');
+  });
+});
+
+test('one-way also with oldest-first commitShas', () => {
+  withRepo(({ dir, B, C }) => {
+    writeHandoff(dir, handoff([B, C]));
+    const rev = sectionText(run(dir, ['--pr-body', dir]).stdout, 'Reversibility');
+    assert.ok(rev.split('\n').some((l) => l.startsWith(`one-way: ${EF_MIGRATION_REASON}`)), rev);
+  });
+});
+
+test('a range with the root commit works (no parent)', () => {
+  withRepo(({ dir, A }) => {
+    writeHandoff(dir, handoff([A]));
+    const r = run(dir, ['--pr-body', dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(/^two-way$/m.test(sectionText(r.stdout, 'Reversibility')), r.stdout);
+  });
+});
+
+test('missing commitShas falls back to merge-base with main', () => {
+  withRepo(({ dir }) => {
+    writeHandoff(dir, handoff(null));
+    const rev = sectionText(run(dir, ['--pr-body', dir]).stdout, 'Reversibility');
+    assert.ok(rev.split('\n').some((l) => l.startsWith(`one-way: ${EF_MIGRATION_REASON}`)), rev);
+  });
+});
+
+test('fallback is two-way on a branch with only plain changes', () => {
+  withRepo(({ dir }) => {
+    git(dir, ['checkout', '-q', '-b', 'feature2', 'main']);
+    commit(dir, 'src/Other.cs', '// other\n', 'D');
+    writeHandoff(dir, handoff([]));
+    const rev = sectionText(run(dir, ['--pr-body', dir]).stdout, 'Reversibility');
+    assert.ok(/^two-way$/m.test(rev), rev);
+  });
+});
+
+test('an option-shaped or unknown SHA is never passed to git as an option; falls back', () => {
+  withRepo(({ dir }) => {
+    const marker = path.join(dir, 'pwned.txt');
+    writeHandoff(dir, handoff([`--output=${marker}`, 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef']));
+    const r = run(dir, ['--pr-body', dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(!fs.existsSync(marker), 'no file written by an injected git option');
+    assert.ok(sectionText(r.stdout, 'Reversibility').split('\n').some((l) => l.startsWith('one-way: ')), r.stdout);
+  });
+});
+
+section('hotfix: --verification instead of a handoff');
+
+test('the verification file content is the evidence; reversibility still computed', () => {
+  withRepo(({ dir }) => {
+    write(dir, '.envoy/hotfix/verification.md', 'Ran: npm test\nResult: PASS (42 tests)\n');
+    const r = run(dir, ['--pr-body', dir, '--verification', '.envoy/hotfix/verification.md']);
+    assert.strictEqual(r.status, 0, r.stderr);
+    const ev = sectionText(r.stdout, 'Review evidence');
+    assert.ok(ev.includes('Result: PASS (42 tests)'), ev);
+    assert.ok(/^`{3,}$/m.test(ev), 'verification content is fenced');
+    assert.ok(/^one-way: /m.test(sectionText(r.stdout, 'Reversibility')), r.stdout);
+  });
+});
+
+test('a missing verification file prints a line and exits 0', () => {
+  withRepo(({ dir }) => {
+    const r = run(dir, ['--pr-body', dir, '--verification', '.envoy/hotfix/nope.md']);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(/verification/i.test(sectionText(r.stdout, 'Review evidence')), r.stdout);
+  });
+});
+
+section('no handoff and no verification');
+
+test('prints "No review evidence recorded", computes reversibility, exits 0', () => {
+  withRepo(({ dir }) => {
+    const r = run(dir, ['--pr-body', dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(/No review evidence recorded/.test(sectionText(r.stdout, 'Review evidence')), r.stdout);
+    assert.ok(/^one-way: /m.test(sectionText(r.stdout, 'Reversibility')), r.stdout);
+  });
+});
+
+test('a non-git directory still prints both sections and exits 0', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-evidence-nogit-')));
+  try {
+    const r = run(dir, ['--pr-body', dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.stdout.includes('## Review evidence') && r.stdout.includes('## Reversibility'), r.stdout);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+section('sanitising untrusted text');
+
+test('control/bidi characters are stripped, newlines collapsed, backticks cannot close the fence', () => {
+  withRepo(({ dir, C }) => {
+    writeHandoff(dir, handoff([C], {
+      layers: [{ name: 'tests\n## injected-layer', status: 'passed', note: 'ok‮<script>' }],
+    }));
+    writeFindings(dir, [finding('code-reviewer-1-1', {
+      resolution: 'waived',
+      waiverReason: 'fine\u0007 ```\n## injected <img src=x onerror=alert(1)>⁦ done',
+      claim: `home ${os.homedir()}/secret`,
+    })]);
+    const r = run(dir, ['--pr-body', dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(!/[\u0007‮⁦]/.test(r.stdout), 'control and bidi characters stripped');
+    assert.strictEqual((r.stdout.match(/^## /gm) || []).length, 2, `no injected headings:\n${r.stdout}`);
+    assert.ok(!r.stdout.includes(os.homedir()), 'home dir redacted');
+    const ev = sectionText(r.stdout, 'Review evidence');
+    const m = ev.match(/^(`{3,})\n([\s\S]*?)\n\1$/m);
+    assert.ok(m, `evidence is one fenced block:\n${ev}`);
+    assert.ok(m[1].length > 3, 'fence longer than the backtick run in the reason');
+    assert.ok(m[2].includes('<img src=x'), 'untrusted HTML stays inside the fence');
+    const waived = m[2].split('\n').find((l) => l.includes('code-reviewer-1-1'));
+    assert.ok(waived.includes('done'), 'waiver reason collapsed onto its one line');
+  });
+});
+
+section('usage errors exit 2');
+
+test('no arguments exits 2', () => {
+  withRepo(({ dir }) => {
+    assert.strictEqual(run(dir, []).status, 2);
+  });
+});
+
+test('--pr-body without a directory exits 2', () => {
+  withRepo(({ dir }) => {
+    assert.strictEqual(run(dir, ['--pr-body']).status, 2);
+  });
+});
+
+test('--verification without a file exits 2', () => {
+  withRepo(({ dir }) => {
+    assert.strictEqual(run(dir, ['--pr-body', dir, '--verification']).status, 2);
+  });
+});
+
+test('an unknown flag exits 2', () => {
+  withRepo(({ dir }) => {
+    assert.strictEqual(run(dir, ['--pr-body', dir, '--bogus']).status, 2);
+  });
+});
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
+process.exit(failed > 0 ? 1 : 0);
