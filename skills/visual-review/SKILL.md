@@ -161,42 +161,67 @@ mcp__chrome-devtools__navigate_page
 One desktop screenshot hides phone-width overflow. Capture every page at
 375 px (phone) and 1280 px (desktop) wide. Save each screenshot as a file
 under `.envoy/visual-review/` so the judge in Step 8 can Read it — pass an
-absolute `filePath`:
+absolute `filePath`.
+
+Chrome may refuse a desktop window as narrow as 375, so set the phone
+width through an emulated viewport and confirm it. `<id>` is the page id
+from Step 3; every call below needs it.
 
 ```
-mcp__chrome-devtools__resize_page
-  width: 375
-  height: 812
+mcp__chrome-devtools__emulate
+  pageId: <id>
+  viewport: "375x812x2,mobile,touch"
+mcp__chrome-devtools__evaluate_script
+  pageId: <id>
+  function: "() => window.innerWidth"
 mcp__chrome-devtools__take_screenshot
+  pageId: <id>
   filePath: "<repo>/.envoy/visual-review/<page>-375.png"
   fullPage: true
-
-mcp__chrome-devtools__resize_page
-  width: 1280
-  height: 800
-mcp__chrome-devtools__take_screenshot
-  filePath: "<repo>/.envoy/visual-review/<page>-1280.png"
-  fullPage: true
 ```
 
-**Overflow check (at 375).** With the page at 375 px wide:
+`window.innerWidth` must be 375. If it is not, the capture is not a
+phone-width capture — say so in the report instead of passing it off.
+
+**Overflow check (at 375).** Run it now, while the 375 viewport is
+still set:
 
 ```
 mcp__chrome-devtools__evaluate_script
+  pageId: <id>
   function: "() => document.documentElement.scrollWidth > window.innerWidth"
 ```
 
 `true` means horizontal overflow at phone width — a finding.
+
+Then clear the emulation (an `emulate` call without `viewport`) and set the
+desktop width:
+
+```
+mcp__chrome-devtools__emulate
+  pageId: <id>
+mcp__chrome-devtools__resize_page
+  pageId: <id>
+  width: 1280
+  height: 800
+mcp__chrome-devtools__take_screenshot
+  pageId: <id>
+  filePath: "<repo>/.envoy/visual-review/<page>-1280.png"
+  fullPage: true
+```
 
 **Tab check (focus ring).** Reload or start from the top of the page, press
 Tab once, and confirm a visible focus ring on the first interactive element:
 
 ```
 mcp__chrome-devtools__press_key
+  pageId: <id>
   key: "Tab"
 mcp__chrome-devtools__evaluate_script
+  pageId: <id>
   function: "() => { const el = document.activeElement; const cs = getComputedStyle(el); return { tag: el.tagName, outline: cs.outlineStyle + ' ' + cs.outlineWidth, boxShadow: cs.boxShadow }; }"
 mcp__chrome-devtools__take_screenshot
+  pageId: <id>
   filePath: "<repo>/.envoy/visual-review/<page>-focus.png"
 ```
 

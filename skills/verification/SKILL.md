@@ -130,8 +130,10 @@ pgrep -f "dotnet run" > /dev/null && echo "✓ Backend running" || echo "✗ Bac
 pgrep -f "vite" > /dev/null && echo "✓ Frontend running" || echo "✗ Frontend not running"
 ```
 
-If `APP_URL` is empty (resolveUrl returned null), ask the user for the
-frontend URL through AskUserQuestion. Do not guess a port. Null means no
+Run the frontend check only when the repo has a frontend. With no frontend
+(a backend-only repo or library), skip the frontend check and do not ask.
+If the repo has a frontend and `APP_URL` is empty (resolveUrl returned
+null), ask the user for the frontend URL through AskUserQuestion. Do not guess a port. Null means no
 override url in the visual config, no port in the dev script or vite/next
 config, and no common port answering.
 
