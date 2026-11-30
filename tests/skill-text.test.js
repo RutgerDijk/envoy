@@ -1198,6 +1198,99 @@ test('coderabbit SKILL.md places the match check before Step 4', () => {
   assert.ok(m >= 0 && step4 >= 0 && m < step4, 'the match check must sit before ### Step 4');
 });
 
+// ---------------------------------------------------------------------------
+// Brainstorm runs a builder check on the payload before the issue is created
+// (#100 task-18).
+
+const BS_SKILL_REL = 'skills/brainstorm/SKILL.md';
+const BS_BUILDER_REL = 'skills/brainstorm/steps/builder-check.md';
+
+function readIfExists(rel) {
+  const p = path.join(REPO_ROOT, rel);
+  return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
+}
+
+function bsSection(headingRe, stopRe) {
+  const s = read(BS_SKILL_REL);
+  const m = s.match(headingRe);
+  if (!m) return '';
+  const rest = s.slice(m.index + m[0].length);
+  const end = rest.search(stopRe);
+  return end >= 0 ? rest.slice(0, end) : rest;
+}
+
+test('brainstorm SKILL.md names steps/builder-check.md after the payload draft and before gh issue create', () => {
+  const p4 = bsSection(/^### Phase 4: Create GitHub Issue and Task Handoff.*$/m, /^### /m);
+  assert.ok(p4, 'SKILL.md must carry ### Phase 4: Create GitHub Issue and Task Handoff');
+  const draft = p4.search(/Draft the spec-driven payload/);
+  const check = p4.indexOf('steps/builder-check.md');
+  const create = p4.indexOf('gh issue create');
+  assert.ok(draft >= 0 && create > draft, 'Phase 4 drafts the payload before gh issue create');
+  assert.ok(check > draft, 'steps/builder-check.md is named after the payload draft');
+  assert.ok(check >= 0 && check < create, 'steps/builder-check.md is named before gh issue create');
+});
+
+test('brainstorm existing-issue mode runs the builder check before the issue edit', () => {
+  const ex = bsSection(/^### Phase 4 — existing-issue mode.*$/m, /^### /m);
+  assert.ok(ex, 'SKILL.md must carry ### Phase 4 — existing-issue mode');
+  const check = ex.indexOf('steps/builder-check.md');
+  const edit = ex.indexOf('gh issue edit');
+  assert.ok(check >= 0 && edit > check, 'existing-issue mode names steps/builder-check.md before gh issue edit');
+});
+
+test('brainstorm checklist has a line for the builder check', () => {
+  const s = read(BS_SKILL_REL);
+  const checklist = s.split('\n').filter((l) => /^- \[ \] /.test(l));
+  assert.ok(checklist.some((l) => l.includes('steps/builder-check.md') && /builder check/i.test(l)),
+    'the top checklist must have a "- [ ]" line naming the builder check and steps/builder-check.md');
+});
+
+test('brainstorm SKILL.md states the schema path for the builder check once, through the skill directory', () => {
+  const s = read(BS_SKILL_REL);
+  assert.ok(/\$\{CLAUDE_SKILL_DIR\}\/\.\.\/\.\.\/lib\/schemas\/tasks\.json/.test(s),
+    'SKILL.md must give the schema path as ${CLAUDE_SKILL_DIR}/../../lib/schemas/tasks.json');
+});
+
+test('brainstorm builder-check.md holds one Agent({ dispatch: general-purpose on sonnet', () => {
+  const t = readIfExists(BS_BUILDER_REL);
+  assert.ok(t, `${BS_BUILDER_REL} must exist`);
+  const blocks = agentBlocks(t);
+  assert.strictEqual(blocks.length, 1, 'the step file holds exactly one Agent({ block');
+  const b = blocks[0].lines.join('\n');
+  assert.ok(/^\s*subagent_type\s*:\s*["']general-purpose["']/m.test(b), 'the block uses subagent_type: "general-purpose"');
+  assert.ok(/^\s*model\s*:\s*["']sonnet["']/m.test(b), 'the block uses model: "sonnet"');
+});
+
+test('brainstorm builder prompt gives both paths and asks, as the implementer, for the three lists', () => {
+  const blocks = agentBlocks(readIfExists(BS_BUILDER_REL));
+  const b = blocks.length ? blocks[0].lines.join('\n').replace(/\s+/g, ' ') : '';
+  assert.ok(/payload/i.test(b) && /schema/i.test(b), 'the prompt gives the payload path and the schema path');
+  assert.ok(/implementer/i.test(b), 'the prompt asks the agent to read as the implementer of this list');
+  assert.ok(/questions?[^.]*before (work|you) can start/i.test(b), 'ask (1): questions to answer before work can start');
+  assert.ok(/behaviou?r lines?[^.]*no test can check/i.test(b) && /why/i.test(b), 'ask (2): behaviour lines no test can check, and why');
+  assert.ok(/constraints/.test(b) && /reviewFocus/.test(b), 'ask (3): proposed constraints and per-task reviewFocus lines');
+});
+
+test('brainstorm builder check loop: one AskUserQuestion per question, payload updated, at most two runs', () => {
+  const t = (readIfExists(BS_BUILDER_REL) + '\n' + bsSection(/^### Phase 4: Create GitHub Issue and Task Handoff.*$/m, /^### Phase 5/m))
+    .replace(/\s+/g, ' ');
+  assert.ok(/AskUserQuestion/.test(t) && /one (question )?per call/i.test(t), 'each question goes to AskUserQuestion, one per call');
+  assert.ok(/update the payload/i.test(t), 'the payload is updated with the answers');
+  assert.ok(/at most two|at most twice/i.test(t), 'the check runs at most two times in total');
+});
+
+test('brainstorm builder check rewrites an untestable line as given/when/then or moves it to acceptance as a manual check', () => {
+  const t = readIfExists(BS_BUILDER_REL).replace(/\s+/g, ' ');
+  assert.ok(/given\/when\/then/i.test(t), 'an untestable line is rewritten as a given/when/then a test can check');
+  assert.ok(/acceptance/i.test(t) && /manual check/i.test(t) && /\bmanual\b/.test(t),
+    'or it moves to acceptance as a manual check with the word "manual"');
+});
+
+test('brainstorm SKILL.md stays below 20000 bytes', () => {
+  const size = Buffer.byteLength(read(BS_SKILL_REL), 'utf8');
+  assert.ok(size < 20000, `SKILL.md is ${size} bytes`);
+});
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
