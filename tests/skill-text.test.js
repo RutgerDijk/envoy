@@ -1825,7 +1825,8 @@ test('visual-review dispatches one fresh general-purpose judge on sonnet with sc
     'the prompt carries the screenshot paths, the acceptance criteria and the changed file list');
   assert.ok(/first word/i.test(flat) && /`?ship`?/.test(flat) && /`?fix`?/.test(flat) && /`?recapture`?/.test(flat),
     'the prompt asks for ship, fix or recapture as the first word');
-  assert.ok(/`fix`[^.]*findings/i.test(flat) && /`recapture`[^.]*missing/i.test(flat),
+  // The prompt is a template literal, so the verdict words appear without backticks.
+  assert.ok(/\bfix\b:?[^.]*findings/i.test(flat) && /\brecapture\b:?[^.]*missing/i.test(flat),
     'fix lists the findings; recapture names what was missing');
 });
 
