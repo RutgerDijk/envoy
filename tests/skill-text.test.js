@@ -1653,6 +1653,9 @@ test('systematic-debugging Phase 1 escape hatch: no command possible -> tell the
   assert.ok(/user's OK before Phase 2/i.test(p1), "gets the user's OK before Phase 2");
   const qr = t.split('\n').find((l) => l.startsWith('| **1. Root Cause**')) || '';
   assert.ok(/nearest check/i.test(qr) && /user's OK/i.test(qr), 'Quick Reference Phase 1 row allows the same exception');
+  const qr4 = t.split('\n').find((l) => l.startsWith('| **4. Implementation**')) || '';
+  assert.ok(qr4.includes('remove `[DEBUG-<id>]` lines, Phase 1 command becomes the test, fix'),
+    `Quick Reference Phase 4 row lists the order: remove DEBUG lines, Phase 1 command becomes the test, fix: ${qr4}`);
   const flag = t.split('\n').find((l) => /^- Forming a hypothesis before you have one red command/.test(l)) || '';
   assert.ok(/nearest check/i.test(flag) && /user's OK/i.test(flag), 'the Red Flag allows the same exception');
 });
