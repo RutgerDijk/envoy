@@ -1516,6 +1516,10 @@ test('pickup worktree.md appends the out-of-scope list and commits it before tas
   assert.ok(t.includes('git add -- docs/out-of-scope.md'), 'stages docs/out-of-scope.md by explicit path');
   assert.ok(/git diff --cached --quiet -- docs\/out-of-scope\.md/.test(t), 'guards against an empty commit');
   assert.ok(/before task 1/i.test(t), 'runs before task 1');
+  assert.ok(/git commit -m "docs: record what #<n> leaves out" -- docs\/out-of-scope\.md/i.test(t),
+    'the commit is limited to docs/out-of-scope.md by pathspec');
+  assert.ok(/\[ -f \.envoy-tasks\/<n>\.json \] \|\|/i.test(t) && /git rev-parse --path-format=absolute --git-common-dir/.test(t),
+    'copies the task file from the main checkout when the worktree has none (migrateEnvoyState moves only .envoy/)');
 });
 
 test('pickup SKILL.md names docs/out-of-scope.md and lib/out-of-scope.js', () => {
