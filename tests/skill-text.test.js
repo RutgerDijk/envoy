@@ -1458,9 +1458,8 @@ test('brainstorm Phase 4 example shows constraints, reviewFocus, dependsOn and a
   }
   assert.ok(example.tasks.some((t) => Array.isArray(t.reviewFocus) && t.reviewFocus.length <= 5), 'a task shows reviewFocus');
   assert.ok(example.tasks.some((t) => Array.isArray(t.dependsOn)), 'a task shows dependsOn');
-  const { validate } = require(path.join(REPO_ROOT, 'lib', 'validate-schema.js'));
-  const r = validate('tasks', example);
-  assert.ok(r.valid, `the example validates against lib/schemas/tasks.json: ${r.errors.join('; ')}`);
+  const { r } = runCheck(example);
+  assert.strictEqual(r.status, 0, `write-tasks --check accepts the example: ${r.stderr}`);
 });
 
 test('task granularity is sized by one context window, not by minutes', () => {

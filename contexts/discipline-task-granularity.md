@@ -1,7 +1,7 @@
 # Task Granularity Iron Law
 
 Each task dispatched to an implementing agent MUST be:
-- 2–5 minutes of focused work
+- What one implementer finishes in one context window, with its test commit and its implementation commit. A bigger task is split.
 - Exact file paths (never "add validation" — always name the specific file and change)
 - One clear objective
 

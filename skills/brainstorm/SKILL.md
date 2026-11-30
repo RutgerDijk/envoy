@@ -46,7 +46,9 @@ Differences from the normal flow (everything else is identical):
 ### Phase 1: Understanding the Idea
 
 1. Check the current project state (files, docs, recent commits)
-2. Ask questions **one at a time** to refine the idea
+2. Ask questions **one at a time** to refine the idea. Use the
+   AskUserQuestion tool, one question per call, recommended option first.
+   Never type a question as prose.
 3. Prefer multiple choice questions when possible
 4. Focus on: purpose, constraints, success criteria, affected areas
 
@@ -61,14 +63,19 @@ This produces the implementation task list in the issue. Every referenced file p
 
 ### Phase 2: Exploring Approaches
 
-1. Propose 2-3 different approaches with trade-offs (informed by Phase 1.5 findings)
-2. Lead with your recommended option and explain why
-3. Get user confirmation before proceeding
+Widen before you narrow. First list every approach, including the simplest
+one and doing nothing, each with its trade-offs (informed by Phase 1.5
+findings). Then narrow to one and give the reason it beats the others. Never
+present the first idea as the only one.
+
+1. Lead with your recommended option and explain why
+2. Get user confirmation before proceeding
 
 ### Phase 3: Presenting the Design
 
 1. Present design in sections of 200-300 words
-2. Ask after each section: "Does this look right so far?"
+2. Ask after each section: "Does this look right so far?" Use the
+   AskUserQuestion tool, one question per call, recommended option first.
 3. Cover: architecture, components, data flow, error handling, testing
 4. Be ready to revise based on feedback
 
@@ -82,7 +89,8 @@ correct:
 1. State the issue's title and a one-line scope summary covering everything
    it will contain.
 2. Ask: "Does this scope look right, or does anything need to be added,
-   removed, or narrowed before I create the issue?"
+   removed, or narrowed before I create the issue?" Use the AskUserQuestion
+   tool, one question per call, recommended option first.
 3. Do NOT run `gh issue create` until the user explicitly confirms the
    scope; if they edit it, re-present the revised scope and ask again.
 4. Only after the user explicitly confirms the final scope — never on an edit
@@ -116,14 +124,25 @@ section — it is rendered.
 
 Each task is **spec-driven**: `intent` (why), `behavior` (testable
 given/when/then that seeds the RED tests), and `acceptance` are REQUIRED;
-`contracts` and `outOfScope` are optional.
+`contracts`, `outOfScope`, `reviewFocus` (at most 5) and `dependsOn` (ids of
+tasks that must land first) are optional. At the top level, `constraints`
+holds the list-wide rules and `outOfScope` lists each idea left out, with
+`item` and `reason`. One task is what one implementer finishes in one
+context window (see `contexts/discipline-task-granularity.md`).
 
 ```bash
 # 1. Draft the spec-driven payload FIRST (validated against lib/schemas/tasks.json).
-cat > /tmp/envoy-tasks-payload.json <<'TASKS_EOF'
+#    It lives in the repo under .envoy/ (gitignored runtime state), so a second
+#    brainstorm in another checkout never overwrites it.
+mkdir -p .envoy/brainstorm
+cat > .envoy/brainstorm/tasks-payload.json <<'TASKS_EOF'
 {
   "$schemaVersion": "1",
   "strategy": "batch",
+  "constraints": ["<list-wide rule every task must keep>"],
+  "outOfScope": [
+    { "item": "<idea left out of this issue>", "reason": "<why it is left out>" }
+  ],
   "tasks": [
     {
       "id": "task-1",
@@ -132,7 +151,9 @@ cat > /tmp/envoy-tasks-payload.json <<'TASKS_EOF'
       "behavior": ["Given <state>, when <action>, then <result>"],
       "files": ["exact/path/to/file.ext"],
       "acceptance": ["<verifiable criterion>"],
-      "outOfScope": ["<explicit non-goal>"]
+      "outOfScope": ["<explicit non-goal>"],
+      "reviewFocus": ["<what a reviewer must check; at most 5>"],
+      "dependsOn": []
     }
   ]
 }
@@ -146,7 +167,7 @@ questions, untestable behaviour lines, and proposed `constraints` /
 `reviewFocus`. Put each question to the user through AskUserQuestion, one
 question per call; update the payload; run the check again if needed — at
 most two runs in total. The check uses these paths:
-- payload file: `/tmp/envoy-tasks-payload.json`
+- payload file: `.envoy/brainstorm/tasks-payload.json`
 - schema path: `${CLAUDE_SKILL_DIR}/../../lib/schemas/tasks.json`
 
 **Step 1c — Validate the payload.** After all builder-check edits, validate
@@ -155,7 +176,7 @@ again until it passes. Never create the issue with an invalid payload.
 
 ```bash
 # 1c. Validate the payload (schema + spec fields; writes nothing). Must exit 0.
-node "${CLAUDE_SKILL_DIR}/write-tasks.js" --check /tmp/envoy-tasks-payload.json
+node "${CLAUDE_SKILL_DIR}/write-tasks.js" --check .envoy/brainstorm/tasks-payload.json
 ```
 
 ```bash
@@ -192,7 +213,7 @@ EOF
 
 # 3. write-tasks.js writes the local (gitignored) .envoy-tasks/<n>.json AND
 #    prints the issue-ready markdown (human ## Tasks section + machine block).
-TASKS_MD=$(node "${CLAUDE_SKILL_DIR}/write-tasks.js" "$ISSUE_NUMBER" /tmp/envoy-tasks-payload.json)
+TASKS_MD=$(node "${CLAUDE_SKILL_DIR}/write-tasks.js" "$ISSUE_NUMBER" .envoy/brainstorm/tasks-payload.json)
 
 # 4. Append the rendered tasks (single source) to the issue body.
 #    The issue block IS the handoff — nothing is committed.
@@ -213,7 +234,7 @@ appended below it. Use `--body-file`, never an inline `--body`.
 
 ```bash
 ISSUE_NUMBER=<n>   # from "MODE: existing-issue #<n>"
-TASKS_MD=$(node "${CLAUDE_SKILL_DIR}/write-tasks.js" "$ISSUE_NUMBER" /tmp/envoy-tasks-payload.json)
+TASKS_MD=$(node "${CLAUDE_SKILL_DIR}/write-tasks.js" "$ISSUE_NUMBER" .envoy/brainstorm/tasks-payload.json)
 BODY_FILE=$(mktemp)
 {
   gh issue view "$ISSUE_NUMBER" --json body -q .body   # original text, re-fetched now
