@@ -10,6 +10,7 @@ allowed-tools:
   - Bash
   - Grep
   - Glob
+  - AskUserQuestion
 ---
 
 # Verification Before Completion
@@ -120,13 +121,19 @@ After any non-trivial change, verify the application is still running:
 # Backend health check
 curl -sf http://localhost:5000/health && echo "✓ Backend healthy" || echo "✗ Backend health check failed"
 
-# Frontend health check
-curl -sf http://localhost:5173 && echo "✓ Frontend healthy" || echo "✗ Frontend health check failed"
+# Frontend health check — URL from lib/dev-server.js resolveUrl, never a hard-coded port
+APP_URL=$(node "${CLAUDE_SKILL_DIR}/../../lib/dev-server.js" url)
+curl -sf "$APP_URL" && echo "✓ Frontend healthy" || echo "✗ Frontend health check failed"
 
 # Or check process is running
 pgrep -f "dotnet run" > /dev/null && echo "✓ Backend running" || echo "✗ Backend not running"
 pgrep -f "vite" > /dev/null && echo "✓ Frontend running" || echo "✗ Frontend not running"
 ```
+
+If `APP_URL` is empty (resolveUrl returned null), ask the user for the
+frontend URL through AskUserQuestion. Do not guess a port. Null means no
+override url in the visual config, no port in the dev script or vite/next
+config, and no common port answering.
 
 ### PR Conversation Check
 
@@ -270,7 +277,7 @@ No errors found
 ## Health Check
 $ curl -sf http://localhost:5000/health
 ✓ Backend healthy
-$ curl -sf http://localhost:5173
+$ curl -sf "$APP_URL"   # http://localhost:3000 from dev-server.js url
 ✓ Frontend healthy
 
 ## PR Status

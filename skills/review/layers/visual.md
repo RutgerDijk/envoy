@@ -9,34 +9,35 @@ Announce: `Running Layer 2: Visual Review...`
 
 Invoke `envoy:visual-review` for Chrome DevTools verification.
 
-1. **Identify affected pages** from changed files
-2. **For each affected page:**
-   - Navigate to page
-   - Take screenshot
-   - Check console for errors
-   - Check network for failures
-3. **Test user flows** from acceptance criteria
-4. **App health check:** don't hardcode ports — envoy is a generic plugin
-   and must not assume a fixed dotnet:5000/vite:5173 layout. Detect and
-   verify the dev server the same way `envoy:visual-review` does, via
-   `lib/dev-server.js`:
+1. **Resolve the page URL** through `lib/dev-server.js` `resolveUrl` —
+   envoy is a generic plugin and must not hard-code a dotnet or vite port:
 
    ```bash
    node -e "
-   const { detectStartCommand, isAlreadyRunning } = require('${CLAUDE_SKILL_DIR}/../../lib/dev-server');
-   const detected = detectStartCommand(process.cwd());
-   const url = (detected && detected.url) || process.env.ENVOY_VISUAL_URL;
-   if (!url) {
-     console.error('No dev server URL detected (.envoy/visual.json override, or set ENVOY_VISUAL_URL).');
-     process.exit(1);
-   }
+   const { resolveUrl, isAlreadyRunning } = require('${CLAUDE_SKILL_DIR}/../../lib/dev-server');
+   const url = resolveUrl(process.cwd());
+   if (!url) { console.log('NO_URL'); process.exit(0); }
    console.log(url + ': ' + (isAlreadyRunning(url) ? 'OK' : 'DOWN'));
    "
    ```
 
-   `envoy:visual-review`'s own Step 1 already performs auto-start/readiness
-   detection (Task 12) — this health check is a lightweight confirmation,
-   not a replacement for it.
+   On `NO_URL` (resolveUrl returned null), ask the user for the URL through
+   AskUserQuestion. `envoy:visual-review`'s Step 1 starts the server when it
+   is DOWN — this check is a lightweight confirmation, not a replacement.
+2. **Identify affected pages** from changed files
+3. **For each affected page** (`envoy:visual-review` Step 5):
+   - Navigate to page
+   - Capture at two widths, 375 and 1280 px, saved under `.envoy/visual-review/`
+   - Check horizontal overflow at 375 and press Tab to confirm a visible focus ring
+   - Check console for errors
+   - Check network for failures
+4. **Test user flows** from acceptance criteria
+5. **Fresh judge** (`envoy:visual-review` Step 8): one `general-purpose`
+   agent on `sonnet` reads the screenshots, the acceptance criteria and the
+   changed file list, and answers with `ship|fix|recapture` as its first
+   word. On `fix` or `recapture`, run one more capture and dispatch, then
+   report the result as is. A `fix` verdict that stands after the retry is
+   a finding for this layer.
 
 Fix console errors, network failures, and visual bugs before proceeding. Commit fixes.
 
