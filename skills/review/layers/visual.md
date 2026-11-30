@@ -36,8 +36,9 @@ Invoke `envoy:visual-review` for Chrome DevTools verification.
    agent on `sonnet` reads the screenshots, the acceptance criteria and the
    changed file list, and answers with `ship|fix|recapture` as its first
    word. On `fix` or `recapture`, run one more capture and dispatch, then
-   report the result as is. A `fix` verdict that stands after the retry is
-   a finding for this layer.
+   report the result as is. A `fix` or `recapture` answer that stands after
+   the retry is unresolved: list its findings or gaps as unresolved, and the
+   layer is not passed.
 
 Fix console errors, network failures, and visual bugs before proceeding. Commit fixes.
 

@@ -161,7 +161,8 @@ mcp__chrome-devtools__navigate_page
 One desktop screenshot hides phone-width overflow. Capture every page at
 375 px (phone) and 1280 px (desktop) wide. Save each screenshot as a file
 under `.envoy/visual-review/` so the judge in Step 8 can Read it — pass an
-absolute `filePath`.
+absolute `filePath`. `<repo>` in each filePath below must be the absolute
+repo root (`git rev-parse --show-toplevel`), not a relative path.
 
 Chrome may refuse a desktop window as narrow as 375, so set the phone
 width through an emulated viewport and confirm it. `<id>` is the page id
@@ -194,8 +195,10 @@ mcp__chrome-devtools__evaluate_script
 
 `true` means horizontal overflow at phone width — a finding.
 
-Then clear the emulation (an `emulate` call without `viewport`) and set the
-desktop width:
+Then clear the 375 emulation with an `emulate` call that passes only
+`pageId`, without `viewport` — each `emulate` call replaces all emulation
+settings, and an omitted `viewport` clears the override. Set the desktop
+width and check it the same way as the 375 capture:
 
 ```
 mcp__chrome-devtools__emulate
@@ -204,11 +207,19 @@ mcp__chrome-devtools__resize_page
   pageId: <id>
   width: 1280
   height: 800
+mcp__chrome-devtools__evaluate_script
+  pageId: <id>
+  function: "() => window.innerWidth === 1280"
 mcp__chrome-devtools__take_screenshot
   pageId: <id>
   filePath: "<repo>/.envoy/visual-review/<page>-1280.png"
   fullPage: true
 ```
+
+`window.innerWidth === 1280` must be `true`. If it is `false`, the 375
+emulation was not cleared or Chrome kept another size — clear it again,
+resize, and check again before the screenshot; if it stays `false`, say so
+in the report.
 
 **Tab check (focus ring).** Reload or start from the top of the page, press
 Tab once, and confirm a visible focus ring on the first interactive element:
@@ -359,7 +370,9 @@ Your answer's first word must be ship, fix or recapture, then your reasons.
   capture and dispatch.
 
 There is one retry only. After the second answer, report the result as is,
-whatever the first word — no third round.
+whatever the first word — no third round. If the second answer is still
+`fix` or `recapture`, list its open findings or capture gaps in the report
+as unresolved, and do not call the visual review passed.
 
 ## Report Format
 

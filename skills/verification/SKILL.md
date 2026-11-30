@@ -130,7 +130,7 @@ pgrep -f "dotnet run" > /dev/null && echo "✓ Backend running" || echo "✗ Bac
 pgrep -f "vite" > /dev/null && echo "✓ Frontend running" || echo "✗ Frontend not running"
 ```
 
-Run the frontend check only when the repo has a frontend. With no frontend
+Run the frontend check only when the repo has a frontend. The repo has a frontend when it holds a package.json with a `dev` or `start` script, a vite.config.* or next.config.* file, or `.envoy/visual.json`. With no frontend
 (a backend-only repo or library), skip the frontend check and do not ask.
 If the repo has a frontend and `APP_URL` is empty (resolveUrl returned
 null), ask the user for the frontend URL through AskUserQuestion. Do not guess a port. Null means no
