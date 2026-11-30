@@ -224,6 +224,34 @@ test('resolveUrl: searches the override cwd subdirectory (monorepo)', () => {
   assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:5555');
 });
 
+for (const bad of ['-K/x', 'file:///etc/passwd', 'localhost:3000', 'javascript:alert(1)']) {
+  test(`resolveUrl: ignores a non-http(s) override url ${JSON.stringify(bad)} and continues the order`, () => {
+    const dir = makeTmpDir();
+    writeJson(dir, '.envoy/visual.json', { url: bad });
+    writeJson(dir, 'package.json', { scripts: { dev: 'vite --port 3010' } });
+    assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:3010');
+  });
+}
+
+test('resolveUrl: accepts an https override url, any case', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, '.envoy/visual.json', { url: 'HTTPS://app.local:8443/' });
+  assert.strictEqual(resolveUrl(dir, NO_PROBE), 'HTTPS://app.local:8443/');
+});
+
+test('lib source: both curl calls pass -- before the url, use os.devNull, and isAlreadyRunning has --max-time 3', () => {
+  const src = fs.readFileSync(path.join(LIB, 'dev-server.js'), 'utf8');
+  const calls = src.match(/execFileSync\('curl',\s*\[[^\]]*\]/g) || [];
+  assert.strictEqual(calls.length, 2, `two curl calls: ${calls.join(' | ')}`);
+  for (const c of calls) {
+    assert.ok(/'--',\s*url\s*\]$/.test(c), `-- before url: ${c}`);
+    assert.ok(/os\.devNull/.test(c) && !/\/dev\/null/.test(c), `os.devNull: ${c}`);
+  }
+  const already = src.slice(src.indexOf('function isAlreadyRunning'));
+  assert.ok(/execFileSync\('curl',\s*\[[^\]]*'--max-time',\s*'3'/.test(already), 'isAlreadyRunning passes --max-time 3');
+  assert.ok(!/^\s{4,}\/\/ returns it even without a command/m.test(src), 'header comment wrap keeps the " * " prefix');
+});
+
 test('resolveUrl: falls back to the first common port the probe says answers', () => {
   const dir = makeTmpDir();
   const asked = [];

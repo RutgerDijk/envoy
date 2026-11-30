@@ -1856,6 +1856,41 @@ test('verification asks for the frontend URL only when the change has a frontend
   assert.ok(/no frontend[^.]*skip/i.test(t), 'a repo or change with no frontend skips the frontend check instead of asking');
 });
 
+// --- task-24 fix round -------------------------------------------------------
+
+test('visual-review clears the 375 emulation explicitly and checks window.innerWidth === 1280 after the resize', () => {
+  const t = read(VR_REL);
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/window\.innerWidth === 1280/.test(flat), 'checks window.innerWidth === 1280');
+  assert.ok(/clear the 375 emulation[^.]*`emulate` call[^.]*without `viewport`/i.test(flat),
+    'states how the 375 emulation is cleared: an emulate call without viewport');
+  const i1280 = flat.indexOf('width: 1280');
+  assert.ok(i1280 > -1 && flat.indexOf('window.innerWidth === 1280') > i1280, 'the 1280 width check comes after the resize');
+  assert.ok(/`<repo>`[^.]*absolute repo root/i.test(flat), '<repo> in filePath is the absolute repo root');
+});
+
+test('visual-review: a second fix or recapture answer lists the open findings as unresolved and is not reported as passed', () => {
+  const t = read(VR_REL).replace(/\s+/g, ' ');
+  assert.ok(/second answer is still `fix` or `recapture`/i.test(t), 'names the case of a second fix/recapture answer');
+  assert.ok(/unresolved/i.test(t) && /(do not|never) (call|report) the visual review passed/i.test(t),
+    'lists findings or gaps as unresolved and does not call the review passed');
+});
+
+test('review visual layer: a second fix or recapture answer is unresolved, not passed', () => {
+  const t = read(VR_LAYER_REL).replace(/\s+/g, ' ');
+  assert.ok(/unresolved/i.test(t) && /not (passed|`passed`)/i.test(t), 'a standing fix/recapture is unresolved, not passed');
+});
+
+test('verification gives a concrete frontend detection rule', () => {
+  const t = read(VERIFY_REL).replace(/\s+/g, ' ');
+  const rule = t.match(/has a frontend when[^.]*\./i);
+  assert.ok(rule, 'states "has a frontend when ..."');
+  const r = rule[0];
+  assert.ok(/package\.json/.test(r) && /`dev`/.test(r) && /`start`/.test(r), 'package.json with a dev or start script');
+  assert.ok(/vite\.config\.\*/.test(r) && /next\.config\.\*/.test(r), 'a vite.config.* or next.config.* file');
+  assert.ok(/\.envoy\/visual\.json/.test(r), 'or .envoy/visual.json');
+});
+
 test('visual-review SKILL.md stays below 20000 bytes', () => {
   const size = Buffer.byteLength(read(VR_REL), 'utf8');
   assert.ok(size < 20000, `SKILL.md is ${size} bytes`);
