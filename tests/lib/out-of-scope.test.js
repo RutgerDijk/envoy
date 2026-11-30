@@ -139,6 +139,41 @@ test('CLI usage errors exit 2', () => {
   assert.ok(!fs.existsSync(ledger(root)), 'no file created on usage errors');
 });
 
+// --- input hygiene (#100 task-20 fix round) -------------------------------
+
+test('append collapses a newline and runs of whitespace in item and reason to one space', () => {
+  const root = tmp();
+  const added = load().append(root, 3, [{ item: '  Dark\n  mode ', reason: 'not\tneeded\r\n yet' }]);
+  assert.deepStrictEqual(added, ['- #3: Dark mode — not needed yet']);
+  const lines = fs.readFileSync(ledger(root), 'utf8').split('\n');
+  assert.ok(lines.includes('- #3: Dark mode — not needed yet'), 'one entry stays one line');
+});
+
+test('append treats a CRLF file line as present and does not add it again', () => {
+  const root = tmp();
+  fs.mkdirSync(path.join(root, 'docs'));
+  fs.writeFileSync(ledger(root), '# Out of scope\r\n- #1: A — ra\r\n');
+  const added = load().append(root, 1, [{ item: 'A', reason: 'ra' }]);
+  assert.deepStrictEqual(added, []);
+});
+
+test('append throws on an item or reason that is not a string or is empty, and writes nothing', () => {
+  const { append } = load();
+  for (const bad of [{ item: 42, reason: 'r' }, { item: 'i', reason: null }, { item: '', reason: 'r' }, { item: 'i', reason: '  \n ' }, { item: 'i' }]) {
+    const root = tmp();
+    assert.throws(() => append(root, 1, [{ item: 'ok', reason: 'fine' }, bad]), /item|reason/, JSON.stringify(bad));
+    assert.ok(!fs.existsSync(ledger(root)), `no file written for ${JSON.stringify(bad)}`);
+  }
+});
+
+test('CLI exits 2 with the reason when an entry is not a non-empty string', () => {
+  const root = tmp();
+  const r = cli(root, ['append', '9', tasksFile(root, { outOfScope: [{ item: 'a', reason: 7 }] })]);
+  assert.strictEqual(r.status, 2, r.stderr);
+  assert.ok(/reason/.test(r.stderr), r.stderr);
+  assert.ok(!fs.existsSync(ledger(root)), 'no file created');
+});
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

@@ -188,5 +188,17 @@ test('the embedded block carries the top-level outOfScope and the payload stays 
   assert.ok(enforceSpecFields(recovered).ok, 'enforceSpecFields accepts outOfScope');
 });
 
+test('bullets collapse whitespace so one entry stays one bullet, and escape a leading # or >', () => {
+  const p = JSON.parse(JSON.stringify(specPayload));
+  p.constraints = ['Keep\n  the CLI\tstable', '# not a heading', '> not a quote'];
+  p.outOfScope = [{ item: 'Dark\nmode', reason: 'not\r\n  needed' }, { item: '#42 idea', reason: 'later' }];
+  const md = renderTasksSection(p);
+  assert.ok(md.includes('- Keep the CLI stable\n'), md);
+  assert.ok(md.includes('- \\# not a heading\n'), md);
+  assert.ok(md.includes('- \\> not a quote\n'), md);
+  assert.ok(md.includes('- Dark mode — not needed\n'), md);
+  assert.ok(md.includes('- \\#42 idea — later'), md);
+});
+
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed > 0 ? 1 : 0);

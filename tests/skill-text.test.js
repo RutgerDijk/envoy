@@ -1510,8 +1510,11 @@ test('brainstorm builder check second run: the rewrite before a run carries answ
 
 test('pickup worktree.md appends the out-of-scope list and commits it before task 1', () => {
   const t = read('skills/pickup/steps/worktree.md');
-  assert.ok(/node "\$\{CLAUDE_SKILL_DIR\}\/\.\.\/\.\.\/lib\/out-of-scope\.js" append <n> \.envoy-tasks\/<n>\.json/i.test(t),
-    'runs the out-of-scope append CLI on the task file');
+  assert.ok(t.includes('node "${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}/lib/out-of-scope.js" append <N> .envoy-tasks/<N>.json'),
+    'runs the out-of-scope append CLI on the task file through the CLAUDE_PLUGIN_ROOT form verify.md and tdd.md use');
+  assert.ok(/cp [^\n]*\.envoy-tasks\/; \} && node "\$\{CLAUDE_PLUGIN_ROOT/.test(t), 'the copy and the node command are one && chain');
+  assert.ok(/if the node command exits non-zero, stop and report; do not continue to task 1/i.test(t.replace(/\s+/g, ' ')),
+    'says to stop and report when the node command fails');
   assert.ok(/docs: record what #<n> leaves out/i.test(t), 'commit message "docs: record what #<n> leaves out"');
   assert.ok(t.includes('git add -- docs/out-of-scope.md'), 'stages docs/out-of-scope.md by explicit path');
   assert.ok(/git diff --cached --quiet -- docs\/out-of-scope\.md/.test(t), 'guards against an empty commit');
