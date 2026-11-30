@@ -87,7 +87,7 @@ envoy/
 │   ├── research.md             # Research phase constraints
 │   └── iterative-retrieval.md  # Multi-cycle retrieval protocol
 ├── agents/                # Specialized agent definitions
-├── skills/                # 23 workflow skills
+├── skills/                # 24 workflow skills
 ├── stacks/                # 26 technology profiles
 ├── docs/                  # Anti-patterns & authoring guides
 └── adapters/              # Platform adapters

@@ -58,7 +58,7 @@ A whole-tree checkout, a hard reset or a forced push throws away work in one com
 | `git push --force` / `-f` | `git push --force-with-lease` |
 | `git branch -D` (or `-d --force`) | `git branch -d <branch>` (after merge) |
 | `git stash drop` / `git stash clear` | `git stash list`, find the entry by its message and confirm it; the confirmed `git stash drop stash@{n}` needs `ENVOY_OVERRIDE=1` |
-| `git worktree remove --force` / `-f` | List uncommitted work (`git -C <path> status --porcelain`), ask, then `git worktree remove <path>` |
+| `git worktree remove --force` / `-f` | List uncommitted and ignored files (`node lib/worktree-state.js changes <path>`, the plugin CLI that `/envoy:cleanup` runs), ask, then `git worktree remove <path>` |
 
 Allowed examples: `git checkout -- src/file.cs`, `git checkout -b topic`, `git restore --staged .`, `git clean -fd build/`, `git clean -n`, `git push --force-with-lease`, `git branch -d old`, `git stash pop`.
 

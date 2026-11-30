@@ -144,6 +144,13 @@ maxCycles, cyclesSeen, history[]}`. Exit codes: 0 confirmed, 1 pending,
 completion. The module still exports `COMPLETION_SIGNAL`,
 `REQUIRED_CONSECUTIVE`, and `PROTOCOL` for existing consumers.
 
+### Review and shipping libs
+
+- `lib/review-findings.js` — CLI for `.envoy/review/findings.json` (init/add/verdicts/waive/resolve/status/match); review computes `reviewStatus` from `status`
+- `lib/pr-evidence.js` — Prints the PR body's `## Review evidence` and `## Reversibility` sections (finalize, hotfix)
+- `lib/out-of-scope.js` — Appends an issue's top-level out-of-scope list to `docs/out-of-scope.md` (pickup Step 6c)
+- `lib/dev-server.js` — Dev-server detection; `url` resolves the page URL for visual review
+
 ### Evaluation-driven development
 
 Rigid-skill behaviour is validated by a scenario harness:
