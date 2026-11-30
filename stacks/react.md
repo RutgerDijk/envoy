@@ -280,6 +280,15 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/pnpm-lock.yaml`
 - `**/yarn.lock`
 
+## Debugging
+
+Layer checks for `envoy:systematic-debugging` Phase 1 (Gather Evidence). Check each layer boundary and note where the value first goes wrong.
+
+- **Browser console:** open DevTools and read the console for errors, warnings and failed React renders.
+- **Network tab:** find the failing request; check the URL, method, status code, request payload and headers.
+- **API response:** compare the API response body with the type the component expects (missing field, `null`, wrong shape).
+- Temporary log lines carry a `[DEBUG-<id>]` tag, for example `console.log('[DEBUG-142] cart', cart);`, so `grep -rn '\[DEBUG-142\]' src` finds every one before the fix commit.
+
 ## Resources
 
 - [React Documentation](https://react.dev/)

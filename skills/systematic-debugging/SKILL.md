@@ -111,6 +111,7 @@ You MUST complete each phase before proceeding to the next.
    - Can you trigger it reliably?
    - What are the exact steps?
    - If not reproducible → gather more data, don't guess
+   - Write the steps down as one shell command. That command is the exit gate below.
 
 3. **Check Recent Changes**
    - What changed that could cause this?
@@ -118,30 +119,23 @@ You MUST complete each phase before proceeding to the next.
    - New dependencies, config changes
 
 4. **Gather Evidence in Multi-Component Systems**
-
-   For .NET/React stack, check each layer:
-   ```bash
-   # Frontend
-   echo "=== Browser Console ==="
-   # Check DevTools console for errors
-
-   # API Layer
-   echo "=== API Response ==="
-   curl -v http://localhost:5000/api/endpoint
-
-   # Backend Logs
-   echo "=== .NET Logs ==="
-   # Check Serilog output
-
-   # Database
-   echo "=== Database State ==="
-   # Check PostgreSQL for data issues
-   ```
+   - Check each layer boundary: what goes in, what comes out, where it first goes wrong
+   - Tag every temporary log line you add with `[DEBUG-<id>]` (Phase 4 removes them by that tag)
+   - For the layer checks of your stack, read the `## Debugging` section of the detected stack profile in `../../stacks/` (for example `stacks/dotnet.md`, `stacks/react.md`)
 
 5. **Trace Data Flow**
    - Where does bad value originate?
    - Trace backward through call stack
    - Fix at source, not at symptom
+
+**Phase 1 exit gate — you leave Phase 1 only with ONE red command:**
+- It is one command that fails deterministically: it fails on every run, for the same reason.
+- It runs in seconds, so you can run it after every change.
+- A flaky repro is first made to fail more often: loop it, pin the seed and the clock, narrow the inputs. Do not leave Phase 1 with a repro that fails only sometimes.
+- Minimise the repro before Phase 2: remove every step, input and file the failure does not need.
+- No such command yet? You are still in Phase 1. Do not form a hypothesis and do not fix.
+
+This command becomes the Phase 4 test.
 
 ### Phase 2: Pattern Analysis
 
@@ -162,6 +156,7 @@ You MUST complete each phase before proceeding to the next.
 1. **Form Single Hypothesis**
    - State clearly: "I think X is the root cause because Y"
    - Be specific, not vague
+   - One hypothesis at a time: test it before you form the next one
 
 2. **Test Minimally**
    - Make the SMALLEST possible change to test hypothesis
@@ -169,6 +164,7 @@ You MUST complete each phase before proceeding to the next.
    - Don't fix multiple things at once
 
 3. **Verify Before Continuing**
+   - Run the Phase 1 command after each change
    - Did it work? Yes → Phase 4
    - Didn't work? Form NEW hypothesis
    - DON'T add more fixes on top
@@ -181,21 +177,25 @@ You MUST complete each phase before proceeding to the next.
 
 ### Phase 4: Implementation
 
-1. **Create Failing Test Case**
-   - Follow TDD: write test BEFORE fix
-   - Test must fail without the fix
+1. **Make the Phase 1 Command the Test**
+   - The test is the Phase 1 command made permanent: put the same failing case into the test suite
+   - Follow TDD: write the test BEFORE the fix
+   - Test must fail without the fix, for the same reason the Phase 1 command fails
    - Commit: `test(<scope>): add test for <issue>`
 
 2. **Implement Single Fix**
    - Address the root cause identified
    - ONE change at a time
-   - Commit: `fix(<scope>): <description>`
+   - Temporary log lines added during the investigation carry a `[DEBUG-<id>]` tag, where `<id>` names this bug (for example `[DEBUG-142]`)
+   - Remove them by searching that tag before the fix commit: `grep -rn '\[DEBUG-<id>\]' .` lists them, delete each one, then the same grep must print nothing
+   - The fix commit message states the confirmed hypothesis: `fix(<scope>): <description>` with a body line `Root cause: <confirmed hypothesis>`
 
 **Scopes:** `backend`, `frontend`, `api`, `db`, `auth`, `tests`, `docs`
 
 3. **Verify Fix**
-   - Test passes now?
+   - Test passes now? The Phase 1 command passes now?
    - No other tests broken?
+   - No `[DEBUG-<id>]` line left?
    - Issue actually resolved?
 
 4. **If 3+ Fixes Failed: Question Architecture**
@@ -219,6 +219,7 @@ If you catch yourself thinking:
 - "I'll disable this lint rule"
 - "I'll use `any` type here"
 - Proposing solutions before tracing data flow
+- Forming a hypothesis before you have one red command that fails every time
 - Reaching for suppressions instead of fixes
 
 **ALL of these mean: STOP. Return to Phase 1.**
@@ -256,10 +257,10 @@ Watch for these redirections from the user:
 
 | Phase | Key Activities | Success Criteria |
 |-------|---------------|------------------|
-| **1. Root Cause** | Read errors, reproduce, check changes, gather evidence | Understand WHAT and WHY |
+| **1. Root Cause** | Read errors, reproduce, check changes, gather evidence | ONE command that fails deterministically, runs in seconds, minimised |
 | **2. Pattern** | Find working examples, compare | Identify differences |
-| **3. Hypothesis** | Form theory, test minimally | Confirmed or new hypothesis |
-| **4. Implementation** | Create test, fix, verify | Bug resolved, tests pass |
+| **3. Hypothesis** | Form one theory at a time, test minimally | Confirmed or new hypothesis |
+| **4. Implementation** | Phase 1 command becomes the test, fix, remove `[DEBUG-<id>]` lines | Bug resolved, tests pass, commit states the hypothesis |
 
 ## Supporting Techniques
 
@@ -314,7 +315,7 @@ See `condition-based-waiting.md` for implementation patterns.
 - `envoy:envoy-authoring` (pressure-test-scenarios step) — Scenarios 1, 10, 11, 12 test debugging discipline
 
 **Stack profiles to consult:**
-- `../../stacks/dotnet.md` — Common .NET debugging patterns
-- `../../stacks/react.md` — Common React debugging patterns
+- `../../stacks/dotnet.md` — `## Debugging`: API, Serilog and PostgreSQL layer checks
+- `../../stacks/react.md` — `## Debugging`: browser console, network tab and API response checks
 - `../../stacks/testing-dotnet.md` — xUnit/FluentAssertions patterns
 - `../../stacks/testing-playwright.md` — E2E test debugging

@@ -255,6 +255,26 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/*.csproj`
 - `**/Directory.Packages.props`
 
+## Debugging
+
+Layer checks for `envoy:systematic-debugging` Phase 1 (Gather Evidence). Check each layer boundary and note where the value first goes wrong.
+
+```bash
+# API layer
+echo "=== API Response ==="
+curl -v http://localhost:5000/api/endpoint
+
+# Backend logs
+echo "=== .NET Logs ==="
+# Check Serilog output for the request: exceptions, warnings, correlation id
+
+# Database
+echo "=== Database State ==="
+# Check PostgreSQL for data issues: query the rows the request reads or writes
+```
+
+- Temporary log lines carry a `[DEBUG-<id>]` tag, for example `_logger.LogInformation("[DEBUG-142] order {Id} total {Total}", id, total);`, so `grep -rn '\[DEBUG-142\]' .` finds every one before the fix commit.
+
 ## Resources
 
 - [.NET Documentation](https://learn.microsoft.com/en-us/dotnet/)
