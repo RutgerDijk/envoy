@@ -273,7 +273,7 @@ echo "=== Database State ==="
 # Check PostgreSQL for data issues: query the rows the request reads or writes
 ```
 
-- Temporary log lines carry a `[DEBUG-<id>]` tag, for example `_logger.LogInformation("[DEBUG-142] order {Id} total {Total}", id, total);`, so `grep -rn '\[DEBUG-142\]' .` finds every one before the fix commit.
+- Temporary log lines carry a `[DEBUG-<id>]` tag, for example `_logger.LogInformation("[DEBUG-142] order {Id} total {Total}", id, total);`, so `git grep -n --untracked '\[DEBUG-142\]'` finds every one before the fix commit.
 
 ## Resources
 

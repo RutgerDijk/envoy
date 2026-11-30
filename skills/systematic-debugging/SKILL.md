@@ -134,8 +134,9 @@ You MUST complete each phase before proceeding to the next.
 - A flaky repro is first made to fail more often: loop it, pin the seed and the clock, narrow the inputs. Do not leave Phase 1 with a repro that fails only sometimes.
 - Minimise the repro before Phase 2: remove every step, input and file the failure does not need.
 - No such command yet? You are still in Phase 1. Do not form a hypothesis and do not fix.
+- Exception — no command is possible (UI-only, prod-only): say so to the user and state the nearest check: a Playwright script, a log query, or manual steps with expected vs actual. Get the user's OK before Phase 2.
 
-This command becomes the Phase 4 test.
+This command (or the nearest check the user approved) becomes the Phase 4 test.
 
 ### Phase 2: Pattern Analysis
 
@@ -177,28 +178,30 @@ This command becomes the Phase 4 test.
 
 ### Phase 4: Implementation
 
-1. **Make the Phase 1 Command the Test**
+1. **Remove the Temporary Log Lines**
+   - Temporary log lines added during the investigation carry a `[DEBUG-<id>]` tag, where `<id>` names this bug (for example `[DEBUG-142]`)
+   - Remove every `[DEBUG-<id>]` line before the test commit. Search for the tag (replace `<id>` with the real id): `git grep -n --untracked '\[DEBUG-<id>\]'` lists them (it skips `.git` and ignored paths such as `node_modules`); delete each one
+
+2. **Make the Phase 1 Command the Test**
    - The test is the Phase 1 command made permanent: put the same failing case into the test suite
    - Follow TDD: write the test BEFORE the fix
    - Test must fail without the fix, for the same reason the Phase 1 command fails
    - Commit: `test(<scope>): add test for <issue>`
 
-2. **Implement Single Fix**
+3. **Implement Single Fix**
    - Address the root cause identified
    - ONE change at a time
-   - Temporary log lines added during the investigation carry a `[DEBUG-<id>]` tag, where `<id>` names this bug (for example `[DEBUG-142]`)
-   - Remove them by searching that tag before the fix commit: `grep -rn '\[DEBUG-<id>\]' .` lists them, delete each one, then the same grep must print nothing
    - The fix commit message states the confirmed hypothesis: `fix(<scope>): <description>` with a body line `Root cause: <confirmed hypothesis>`
 
 **Scopes:** `backend`, `frontend`, `api`, `db`, `auth`, `tests`, `docs`
 
-3. **Verify Fix**
+4. **Verify Fix**
    - Test passes now? The Phase 1 command passes now?
    - No other tests broken?
-   - No `[DEBUG-<id>]` line left?
+   - No `[DEBUG-<id>]` line left? `git grep -n --untracked '\[DEBUG-<id>\]'` (with the real id) prints nothing
    - Issue actually resolved?
 
-4. **If 3+ Fixes Failed: Question Architecture**
+5. **If 3+ Fixes Failed: Question Architecture**
 
    Pattern indicating architectural problem:
    - Each fix reveals new shared state/coupling
@@ -219,7 +222,7 @@ If you catch yourself thinking:
 - "I'll disable this lint rule"
 - "I'll use `any` type here"
 - Proposing solutions before tracing data flow
-- Forming a hypothesis before you have one red command that fails every time
+- Forming a hypothesis before you have one red command that fails every time (or, when no command is possible, a nearest check and the user's OK)
 - Reaching for suppressions instead of fixes
 
 **ALL of these mean: STOP. Return to Phase 1.**
@@ -257,7 +260,7 @@ Watch for these redirections from the user:
 
 | Phase | Key Activities | Success Criteria |
 |-------|---------------|------------------|
-| **1. Root Cause** | Read errors, reproduce, check changes, gather evidence | ONE command that fails deterministically, runs in seconds, minimised |
+| **1. Root Cause** | Read errors, reproduce, check changes, gather evidence | ONE command that fails deterministically, runs in seconds, minimised (no command possible: nearest check + user's OK) |
 | **2. Pattern** | Find working examples, compare | Identify differences |
 | **3. Hypothesis** | Form one theory at a time, test minimally | Confirmed or new hypothesis |
 | **4. Implementation** | Phase 1 command becomes the test, fix, remove `[DEBUG-<id>]` lines | Bug resolved, tests pass, commit states the hypothesis |

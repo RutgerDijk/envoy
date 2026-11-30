@@ -76,7 +76,7 @@ When you can't trace manually, add instrumentation:
 ```csharp
 public async Task<User> GetByIdAsync(int userId)
 {
-    _logger.LogDebug("GetByIdAsync called with userId={UserId}, StackTrace={StackTrace}",
+    _logger.LogDebug("[DEBUG-<id>] GetByIdAsync called with userId={UserId}, StackTrace={StackTrace}",
         userId,
         Environment.StackTrace);
 
@@ -88,7 +88,7 @@ public async Task<User> GetByIdAsync(int userId)
 
 ```typescript
 function useUser(userId: number) {
-  console.debug('useUser called', {
+  console.debug('[DEBUG-<id>] useUser called', {
     userId,
     stack: new Error().stack,
     location: window.location.href
@@ -143,9 +143,9 @@ Bug impossible to reproduce
 | Context | Method | Notes |
 |---------|--------|-------|
 | .NET | `Environment.StackTrace` | Full managed stack |
-| .NET | `_logger.LogDebug` with stack | Structured logging |
+| .NET | `_logger.LogDebug` with stack | Structured logging; temporary, so tag it `[DEBUG-<id>]` |
 | TypeScript | `new Error().stack` | Complete call chain |
-| React | `console.debug` in hooks | Include component context |
+| React | `console.debug` in hooks | Include component context; temporary, so tag it `[DEBUG-<id>]` |
 
 **Best practices:**
 - Log BEFORE the dangerous operation, not after it fails
