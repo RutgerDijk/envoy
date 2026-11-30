@@ -1732,6 +1732,25 @@ test('TDD SKILL.md stays below 20000 bytes', () => {
 });
 
 
+// --- task-23 fix round -------------------------------------------------------
+
+test('TDD mutation check re-runs the test to green after the undo (Verify GREEN, checklist, Bug Fix example)', () => {
+  const g = tddSection('### Verify GREEN', '### REFACTOR').replace(/\s+/g, ' ');
+  assert.ok(/undo[^.]*re-run the test and confirm green again/i.test(g), 'Verify GREEN: after undo, re-run the test and confirm green again');
+  const item = read(TDD_SKILL_REL).split('\n').find((l) => /^- \[ \] .*mutation check/i.test(l)) || '';
+  assert.ok(/undid it/i.test(item) && /green again/i.test(item), `checklist item: undo and green again: ${item}`);
+  const ex = tddSection('## Example: Bug Fix with TDD', '## The Bottom Line').replace(/\s+/g, ' ');
+  assert.ok(/\*\*Mutation check:\*\*[^*]*undo[^*]*re-run[^*]*green again/i.test(ex), 'Bug Fix example: undo, re-run, green again');
+});
+
+test('TDD Fast row: the database lane runs outside the fast red/green loop, at review time or in CI', () => {
+  const row = goodTestsRows().find((r) => r.startsWith('| **Fast**')) || '';
+  const good = row.split('|')[2] || '';
+  assert.ok(/outside the fast red\/green loop/i.test(good) && /review time or in CI/i.test(good),
+    `the Good cell says the lane runs outside the red/green loop, at review time or in CI: ${good}`);
+});
+
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
