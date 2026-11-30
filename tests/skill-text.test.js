@@ -1678,6 +1678,60 @@ test('stack ## Debugging examples search the tag with git grep -n --untracked', 
 });
 
 
+// --- TDD: tests that cannot fail, and a mutation check (#100 task-23) -------
+
+const TDD_SKILL_REL = 'skills/test-driven-development/SKILL.md';
+
+function tddSection(heading, nextHeading) {
+  const t = read(TDD_SKILL_REL);
+  const start = t.indexOf(heading);
+  assert.ok(start >= 0, `${heading} exists`);
+  const end = t.indexOf(nextHeading, start + heading.length);
+  assert.ok(end > start, `${nextHeading} follows ${heading}`);
+  return t.slice(start, end);
+}
+
+function goodTestsRows() {
+  return tddSection('## Good Tests', '## Why Order Matters').split('\n').filter((l) => /^\| \*\*/.test(l));
+}
+
+test('TDD Good Tests table: the expected value is a literal, never recomputed with the implementation logic', () => {
+  const row = goodTestsRows().find((r) => /literal/i.test(r)) || '';
+  assert.ok(row, 'a Good Tests row names a literal expected value');
+  assert.ok(/never recomputed/i.test(row) && /implementation's logic/i.test(row),
+    `the row says never recomputed with the implementation's logic: ${row}`);
+});
+
+test('TDD Good Tests table: a test asserts through the public interface', () => {
+  const row = goodTestsRows().find((r) => /public interface/i.test(r)) || '';
+  assert.ok(row, 'a Good Tests row names the public interface');
+  assert.ok(/private|internal/i.test(row.split('|')[3] || ''), `the Bad cell names private fields or internals: ${row}`);
+});
+
+test('TDD Good Tests Fast row: database/network tests are not bad, they go in a marked lane', () => {
+  const row = goodTestsRows().find((r) => r.startsWith('| **Fast**')) || '';
+  assert.ok(row, 'the Fast row exists');
+  const bad = row.split('|')[3] || '';
+  assert.ok(!/database|network/i.test(bad), `the Fast row Bad cell does not list database/network: ${bad}`);
+  assert.ok(/database lane/i.test(row) && /marked/i.test(row), `a database/network test goes in the database lane, marked so: ${row}`);
+});
+
+test('TDD Verify GREEN is followed by one mutation check: change one condition, see red, undo, rewrite a test that stays green', () => {
+  const g = tddSection('### Verify GREEN', '### REFACTOR').replace(/\s+/g, ' ');
+  assert.ok(/mutation check/i.test(g), 'Verify GREEN names a mutation check');
+  assert.ok(/change one condition/i.test(g), 'change one condition in the implementation');
+  assert.ok(/see red/i.test(g), 'run the test and see red');
+  assert.ok(/undo/i.test(g), 'undo the change');
+  assert.ok(/stays green/i.test(g) && /rewr/i.test(g), 'a test that stays green is rewritten');
+  assert.ok(g.search(/mutation check/i) > g.indexOf('Test passes'), 'the mutation check comes after the GREEN pass');
+});
+
+test('TDD SKILL.md stays below 20000 bytes', () => {
+  const size = fs.statSync(path.join(REPO_ROOT, TDD_SKILL_REL)).size;
+  assert.ok(size < 20000, `size ${size} < 20000`);
+});
+
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
