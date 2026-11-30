@@ -65,7 +65,8 @@ function makeRepo() {
   return { dir, A, B, C };
 }
 
-function withRepo(fn) {
+/** A fresh repo for a test that commits, checks out or renames refs. */
+function withFreshRepo(fn) {
   const repo = makeRepo();
   try {
     fn(repo);
@@ -73,6 +74,21 @@ function withRepo(fn) {
     fs.rmSync(repo.dir, { recursive: true, force: true });
   }
 }
+
+/**
+ * The shared repo for tests that only write .envoy/ inputs: .envoy/ is
+ * cleared before each use, and the repo stays at feature @ C.
+ */
+let sharedRepo = null;
+function withRepo(fn) {
+  if (!sharedRepo) sharedRepo = makeRepo();
+  fs.rmSync(path.join(sharedRepo.dir, '.envoy'), { recursive: true, force: true });
+  assert.strictEqual(git(sharedRepo.dir, ['rev-parse', 'HEAD']), sharedRepo.C, 'shared repo must not be mutated');
+  fn(sharedRepo);
+}
+process.on('exit', () => {
+  if (sharedRepo) fs.rmSync(sharedRepo.dir, { recursive: true, force: true });
+});
 
 function handoff(commitShas, extra = {}) {
   const h = {
@@ -271,7 +287,7 @@ test('missing commitShas falls back to merge-base with main', () => {
 });
 
 test('fallback is two-way on a branch with only plain changes', () => {
-  withRepo(({ dir }) => {
+  withFreshRepo(({ dir }) => {
     git(dir, ['checkout', '-q', '-b', 'feature2', 'main']);
     commit(dir, 'src/Other.cs', '// other\n', 'D');
     writeHandoff(dir, handoff([]));
@@ -292,7 +308,7 @@ test('an option-shaped or unknown SHA is never passed to git as an option; falls
 });
 
 test('several one-way reasons: first on the one-way: line, the others listed below', () => {
-  withRepo(({ dir, B }) => {
+  withFreshRepo(({ dir, B }) => {
     const D = commit(dir, 'src/Data/AppDbContext.cs', '// context\n', 'D');
     const rules = oneWayRules(['entity-framework']);
     const ctx = rules.find((r) => /DbContext/.test(r.glob));
@@ -310,7 +326,7 @@ test('several one-way reasons: first on the one-way: line, the others listed bel
 });
 
 test('a long commit range is ordered without pairwise git calls (40 SHAs in a few seconds)', () => {
-  withRepo(({ dir, B }) => {
+  withFreshRepo(({ dir, B }) => {
     const shas = [B];
     for (let i = 0; i < 40; i++) shas.push(commit(dir, `src/f${i}.cs`, `// ${i}\n`, `n${i}`));
     const { changedFiles } = require(SCRIPT);
