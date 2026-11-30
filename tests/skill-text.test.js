@@ -1751,6 +1751,104 @@ test('TDD Fast row: the database lane runs outside the fast red/green loop, at r
 });
 
 
+// --- task-24: visual review URL, two widths, fresh judge --------------------
+
+const VR_REL = 'skills/visual-review/SKILL.md';
+const VR_LAYER_REL = 'skills/review/layers/visual.md';
+const VERIFY_REL = 'skills/verification/SKILL.md';
+
+function allFiles(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name);
+    return e.isDirectory() ? allFiles(p) : [p];
+  });
+}
+
+test('no file under skills/ holds the literal 5173', () => {
+  const hits = allFiles(path.join(REPO_ROOT, 'skills')).flatMap((f) =>
+    fs.readFileSync(f, 'utf8').split('\n')
+      .map((l, i) => (l.includes('5173') ? `${path.relative(REPO_ROOT, f)}:${i + 1}` : null))
+      .filter(Boolean));
+  assert.deepStrictEqual(hits, [], `5173 found:\n${hits.join('\n')}`);
+});
+
+for (const rel of [VR_REL, VR_LAYER_REL, VERIFY_REL]) {
+  test(`${rel} builds the page URL from lib/dev-server.js resolveUrl and asks through AskUserQuestion on null`, () => {
+    const t = read(rel);
+    assert.ok(/dev-server\.js"? url\b/.test(t) || /\bresolveUrl\b/.test(t), 'the URL comes from `dev-server.js url` / resolveUrl');
+    const flat = t.replace(/\s+/g, ' ');
+    assert.ok(/AskUserQuestion/.test(flat), 'names AskUserQuestion');
+    assert.ok(/(null|empty)[^.]*AskUserQuestion|AskUserQuestion[^.]*(null|empty)/i.test(flat),
+      'on a null/empty URL the skill asks the user through AskUserQuestion');
+  });
+}
+
+test('verification allowed-tools pins AskUserQuestion', () => {
+  const lines = frontmatterLines(read(VERIFY_REL));
+  assert.ok(lines.some((l) => /^\s*-\s*AskUserQuestion\s*$/.test(l)), 'allowed-tools lists AskUserQuestion');
+});
+
+test('visual-review URL line runs from a consumer cwd and prints the override url', () => {
+  const s = read(VR_REL);
+  const line = s.split('\n').find((l) => /^APP_URL=\$\(node "\$\{CLAUDE_SKILL_DIR\}\/\.\.\/\.\.\/lib\/dev-server\.js" url\)/.test(l.trim()));
+  assert.ok(line, 'visual-review holds APP_URL=$(node "${CLAUDE_SKILL_DIR}/../../lib/dev-server.js" url)');
+  const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-text-consumer-'));
+  tmpRoots.push(consumer);
+  fs.mkdirSync(path.join(consumer, '.envoy'));
+  fs.writeFileSync(path.join(consumer, '.envoy', 'visual.json'), JSON.stringify({ url: 'http://localhost:7001' }));
+  const res = spawnSync('bash', ['-c', `${line.trim()}; echo "$APP_URL"`], {
+    cwd: consumer,
+    encoding: 'utf8',
+    env: { ...process.env, CLAUDE_SKILL_DIR: path.join(REPO_ROOT, 'skills', 'visual-review') },
+  });
+  assert.strictEqual(res.stdout.trim(), 'http://localhost:7001', res.stderr);
+});
+
+test('visual-review captures at 375 and 1280 px wide, checks overflow at 375 and a focus ring after Tab', () => {
+  const t = read(VR_REL).replace(/\s+/g, ' ');
+  assert.ok(/\b375\b/.test(t) && /\b1280\b/.test(t), 'names the 375 and 1280 widths');
+  assert.ok(/resize_page/.test(t) && /take_screenshot/.test(t), 'resizes the page, then takes a screenshot');
+  assert.ok(/overflow/i.test(t) && /scrollWidth\s*>\s*window\.innerWidth/.test(t), 'checks horizontal overflow at 375');
+  assert.ok(/press_key/.test(t) && /\bTab\b/.test(t), 'presses Tab');
+  assert.ok(/focus ring/i.test(t) && /activeElement/.test(t), 'confirms a visible focus ring on the first interactive element');
+  assert.ok(/\.envoy\/visual-review\//.test(t) && /filePath/.test(t), 'screenshots are saved as files under .envoy/visual-review/');
+});
+
+test('visual-review dispatches one fresh general-purpose judge on sonnet with screenshots, acceptance criteria and changed files', () => {
+  const blocks = agentBlocks(read(VR_REL));
+  assert.strictEqual(blocks.length, 1, 'visual-review holds exactly one Agent({ block');
+  const b = blocks[0].lines.join('\n');
+  assert.ok(/^\s*subagent_type\s*:\s*["']general-purpose["']/m.test(b), 'subagent_type: "general-purpose"');
+  assert.ok(/^\s*model\s*:\s*["']sonnet["']/m.test(b), 'model: "sonnet"');
+  const flat = b.replace(/\s+/g, ' ');
+  assert.ok(/screenshot/i.test(flat) && /acceptance criteria/i.test(flat) && /changed files?/i.test(flat),
+    'the prompt carries the screenshot paths, the acceptance criteria and the changed file list');
+  assert.ok(/first word/i.test(flat) && /`?ship`?/.test(flat) && /`?fix`?/.test(flat) && /`?recapture`?/.test(flat),
+    'the prompt asks for ship, fix or recapture as the first word');
+  assert.ok(/`fix`[^.]*findings/i.test(flat) && /`recapture`[^.]*missing/i.test(flat),
+    'fix lists the findings; recapture names what was missing');
+});
+
+test('visual-review acts on fix or recapture with one more capture and dispatch, then reports as is', () => {
+  const t = read(VR_REL).replace(/\s+/g, ' ');
+  assert.ok(/ship\|fix\|recapture/.test(t), 'names the ship|fix|recapture first word');
+  assert.ok(/one more capture and dispatch/i.test(t), 'one more capture and dispatch on fix or recapture');
+  assert.ok(/report[^.]*as is/i.test(t), 'after that the result is reported as is');
+});
+
+test('review visual layer captures two widths and uses the visual-review judge', () => {
+  const t = read(VR_LAYER_REL).replace(/\s+/g, ' ');
+  assert.ok(/\b375\b/.test(t) && /\b1280\b/.test(t), 'names both widths');
+  assert.ok(/ship\|fix\|recapture/.test(t), 'names the judge verdicts');
+  assert.ok(/visual-layer-skip/.test(t), 'keeps the skip/observe-log section');
+});
+
+test('visual-review SKILL.md stays below 20000 bytes', () => {
+  const size = Buffer.byteLength(read(VR_REL), 'utf8');
+  assert.ok(size < 20000, `SKILL.md is ${size} bytes`);
+});
+
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

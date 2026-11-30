@@ -58,7 +58,9 @@ const {
   waitForReady,
   startServer,
   stopServer,
+  resolveUrl,
 } = require(path.join(LIB, 'dev-server'));
+const { spawnSync, execFile } = require('child_process');
 
 const tmpRoots = [];
 function makeTmpDir() {
@@ -139,6 +141,109 @@ test('detectStartCommand: override without cwd defaults cwd to the given dir', (
     cwd: dir,
     url: 'http://localhost:3000',
   });
+});
+
+// ---------------------------------------------------------------------------
+// resolveUrl — override url, then a port from the script or the vite/next
+// config, then the first common port that answers a GET, else null (#100 task-24)
+// ---------------------------------------------------------------------------
+
+const NO_PROBE = { probe: () => false };
+
+function writeJson(dir, rel, obj) {
+  fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+  fs.writeFileSync(path.join(dir, rel), JSON.stringify(obj));
+}
+
+test('resolveUrl: the .envoy/visual.json url wins, even without a command', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, 'package.json', { scripts: { dev: 'vite --port 4000' } });
+  writeJson(dir, '.envoy/visual.json', { url: 'http://localhost:9999/app' });
+  assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:9999/app');
+});
+
+for (const [script, port] of [
+  ['vite --port 3001', 3001],
+  ['vite --port=3002', 3002],
+  ['next dev -p 3003', 3003],
+  ['PORT=3004 react-scripts start', 3004],
+]) {
+  test(`resolveUrl: reads the port from the dev script \`${script}\``, () => {
+    const dir = makeTmpDir();
+    writeJson(dir, 'package.json', { scripts: { dev: script } });
+    assert.strictEqual(resolveUrl(dir, NO_PROBE), `http://localhost:${port}`);
+  });
+}
+
+test('resolveUrl: reads the port from the start script when there is no dev script', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, 'package.json', { scripts: { start: 'serve -p 4321' } });
+  assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:4321');
+});
+
+test('resolveUrl: reads server.port from vite.config.ts', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, 'package.json', { scripts: { dev: 'vite' } });
+  fs.writeFileSync(path.join(dir, 'vite.config.ts'),
+    "import { defineConfig } from 'vite';\nexport default defineConfig({\n  server: {\n    host: true,\n    port: 4173,\n  },\n});\n");
+  assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:4173');
+});
+
+test('resolveUrl: a next dev script without a port flag means Next default 3000', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, 'package.json', { scripts: { dev: 'next dev' } });
+  fs.writeFileSync(path.join(dir, 'next.config.js'), 'module.exports = {};\n');
+  assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:3000');
+});
+
+test('resolveUrl: searches the override cwd subdirectory (monorepo)', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, '.envoy/visual.json', { command: 'npm run dev', cwd: 'frontend' });
+  writeJson(dir, 'frontend/package.json', { scripts: { dev: 'vite --port 5555' } });
+  assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:5555');
+});
+
+test('resolveUrl: falls back to the first common port the probe says answers', () => {
+  const dir = makeTmpDir();
+  const asked = [];
+  const url = resolveUrl(dir, { ports: [1111, 2222, 3333], probe: (u) => { asked.push(u); return u.endsWith(':2222'); } });
+  assert.strictEqual(url, 'http://localhost:2222');
+  assert.deepStrictEqual(asked, ['http://localhost:1111', 'http://localhost:2222']);
+});
+
+test('resolveUrl: returns null when nothing is configured and no port answers', () => {
+  const dir = makeTmpDir();
+  assert.strictEqual(resolveUrl(dir, NO_PROBE), null);
+});
+
+testAsync('resolveUrl: the default probe finds a real throwaway server', async () => {
+  const dir = makeTmpDir();
+  const server = http.createServer((req, res) => { res.writeHead(404); res.end(); });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    // The default probe is sync; run it in an async child so this
+    // process's event loop stays free to answer.
+    const out = await new Promise((resolve) => execFile(process.execPath, ['-e',
+      `console.log(require(${JSON.stringify(path.join(LIB, 'dev-server'))}).resolveUrl(process.argv[1], { ports: [1, ${port}] }))`, dir],
+    (err, stdout, stderr) => resolve({ stdout: String(stdout), stderr: String(stderr) })));
+    assert.strictEqual(out.stdout.trim(), `http://localhost:${port}`, out.stderr);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('CLI: `node lib/dev-server.js url` prints the resolved url and exits 0', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, '.envoy/visual.json', { url: 'http://localhost:7777' });
+  const res = spawnSync(process.execPath, [path.join(LIB, 'dev-server.js'), 'url'], { cwd: dir, encoding: 'utf8' });
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.strictEqual(res.stdout.trim(), 'http://localhost:7777');
+});
+
+test('CLI: any other usage exits 2', () => {
+  const res = spawnSync(process.execPath, [path.join(LIB, 'dev-server.js'), 'bogus'], { encoding: 'utf8' });
+  assert.strictEqual(res.status, 2);
 });
 
 // ---------------------------------------------------------------------------
