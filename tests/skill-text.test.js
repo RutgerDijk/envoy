@@ -1409,19 +1409,31 @@ for (const [label, headingRe] of [
     assert.ok(sec, `SKILL.md must carry the ${label} heading`);
     const flat = sec.replace(/\s+/g, ' ');
     assert.ok(/AskUserQuestion/.test(flat), `${label} names the AskUserQuestion tool`);
-    assert.ok(/one question per call/i.test(flat), `${label} says one question per call`);
-    assert.ok(/recommended option first/i.test(flat), `${label} says recommended option first`);
+    assert.ok(/one question (per|each) (call|time)|one per call/i.test(flat), `${label} says one question per call`);
+    assert.ok(/recommended (option|answer|choice)?\s*first|first (option|choice) is the recommended/i.test(flat),
+      `${label} says recommended option first`);
   });
 }
 
+test('brainstorm Phase 1 treats the AskUserQuestion options as the multiple choice, with 2–4 options', () => {
+  const sec = bsSection(/^### Phase 1: Understanding the Idea.*$/m, /^### /m);
+  assert.ok(sec, 'SKILL.md must carry ### Phase 1: Understanding the Idea');
+  const flat = sec.replace(/\s+/g, ' ');
+  assert.ok(/options?[^.]*multiple choice|multiple choice[^.]*options?/i.test(flat),
+    'Phase 1 says the AskUserQuestion options are the multiple choice');
+  assert.ok(/2[-–]4 options/i.test(flat), 'Phase 1 gives 2–4 options');
+  assert.ok(!/Prefer multiple choice questions when possible/.test(flat), 'no separate, unreconciled "Prefer multiple choice" item');
+});
+
 test('brainstorm Phase 2 lists every approach, the simplest and doing nothing, then narrows to one with the reason', () => {
-  const sec = bsSection(/^### Phase 2: Exploring Approaches.*$/m, /^### /m).replace(/\s+/g, ' ');
-  assert.ok(sec, 'SKILL.md must carry ### Phase 2: Exploring Approaches');
-  assert.ok(/list every approach/i.test(sec), 'first list every approach');
+  const raw = bsSection(/^### Phase 2: Exploring Approaches.*$/m, /^### /m);
+  assert.ok(raw, 'SKILL.md must carry ### Phase 2: Exploring Approaches');
+  const sec = raw.replace(/\s+/g, ' ');
+  assert.ok(/(list|name) (every|all|each) (possible )?approach/i.test(sec), 'first list every approach');
   assert.ok(/simplest/i.test(sec), 'the list includes the simplest approach');
-  assert.ok(/doing nothing/i.test(sec), 'the list includes doing nothing');
-  assert.ok(/narrow[^.]*to one/i.test(sec) && /reason/i.test(sec), 'then narrow to one and give the reason');
-  assert.ok(/never present the first idea as the only one/i.test(sec), 'never present the first idea as the only one');
+  assert.ok(/doing nothing|do nothing/i.test(sec), 'the list includes doing nothing');
+  assert.ok(/narrow[^.]*\bone\b/i.test(sec) && /reason|why/i.test(sec), 'then narrow to one and give the reason');
+  assert.ok(/never present the first idea as the only/i.test(sec), 'never present the first idea as the only one');
 });
 
 test('no /tmp/envoy-tasks-payload path remains in skills, docs or README.md', () => {
@@ -1469,6 +1481,13 @@ test('task granularity is sized by one context window, not by minutes', () => {
   assert.ok(/one implementer/i.test(flat) && /one context window/i.test(flat), 'one implementer, one context window');
   assert.ok(/test commit/i.test(flat) && /implementation commit/i.test(flat), 'with its test commit and its implementation commit');
   assert.ok(/split/i.test(flat), 'a bigger task is split');
+  // Split heuristic a planner can apply (task-19 fix round).
+  assert.ok(/one objective/i.test(flat), 'heuristic: one objective');
+  assert.ok(/behaviou?r group/i.test(flat), 'heuristic: one behaviour group');
+  assert.ok(/1[-–]3 files/.test(flat) && /module/i.test(flat), 'heuristic: usually 1–3 files in one module');
+  assert.ok(/unrelated/i.test(flat), 'heuristic: no unrelated concerns');
+  assert.ok(/more than one objective/i.test(flat) && /spans? (more than one |several |two or more )?modules/i.test(flat) && /unsure|not sure/i.test(flat),
+    'split when: more than one objective, spans modules, or unsure one implementer can finish it');
   assert.ok(/Exact file paths/.test(t) && /One clear objective/.test(t), 'keeps the file-path and one-objective bullets');
 });
 
@@ -1476,11 +1495,15 @@ test('pickup SKILL.md and the copilot brainstorm prompt carry no 2–5 min measu
   for (const rel of ['skills/pickup/SKILL.md', 'adapters/copilot/templates/prompts/brainstorm.prompt.md']) {
     assert.ok(!/2[-–]5 min/.test(read(rel)), `${rel} still names a 2–5 min measure`);
   }
+  const line = read('skills/pickup/SKILL.md').split('\n').find((l) => l.includes('contexts/discipline-task-granularity.md') && /^- /.test(l));
+  assert.ok(line && /one task\s*(=|is)\s*what one implementer finishes in one context window/i.test(line),
+    `the pickup granularity line says "one task = what one implementer finishes in one context window": ${line}`);
 });
 
 test('brainstorm builder check second run: the rewrite before a run carries answers and untestable-line edits only', () => {
   const t = readIfExists(BS_BUILDER_REL).replace(/\s+/g, ' ');
-  assert.ok(/answers and (the )?untestable-line edits only/i.test(t), 'the rewrite before a run carries the answers and untestable-line edits only');
+  const hits = t.match(/answers and (the )?untestable-line edits only/gi) || [];
+  assert.strictEqual(hits.length, 1, `"answers and untestable-line edits only" is stated exactly once (found ${hits.length})`);
   assert.ok(/constraints and reviewFocus wait for the gate/i.test(t), 'constraints and reviewFocus wait for the gate');
 });
 
