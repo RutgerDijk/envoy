@@ -148,3 +148,21 @@ Extract from each stack profile:
 - **Review checklist** — Will be checked during review
 
 Keep this context loaded for the implementation phase.
+
+#### 6c: Record What This Issue Leaves Out
+
+Run this in the worktree, before task 1. When `.envoy-tasks/<N>.json` has a
+non-empty top-level `outOfScope` list, append each item to
+`docs/out-of-scope.md` (one line `- #<N>: <item> — <reason>`; the file is made
+when missing, and a line already present is not added again) and commit it
+with the work, so a later brainstorm does not propose those ideas again.
+With no list, the CLI prints a note and changes nothing.
+
+```bash
+node "${CLAUDE_SKILL_DIR}/../../lib/out-of-scope.js" append <N> .envoy-tasks/<N>.json
+# Commit only when the append changed the file — a second pickup run makes no empty commit.
+if [ -f docs/out-of-scope.md ]; then
+  git add -- docs/out-of-scope.md
+  git diff --cached --quiet -- docs/out-of-scope.md || git commit -m "docs: record what #<N> leaves out"
+fi
+```

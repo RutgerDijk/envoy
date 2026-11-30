@@ -58,6 +58,10 @@ Before proposing approaches, explore the repo:
 1. Read relevant existing files (use acceptance criteria as guide)
 2. Check for existing patterns, utilities, or similar features
 3. Note file paths that will likely be affected
+4. When `docs/out-of-scope.md` exists, read it. Each line names an idea an
+   earlier issue left out. If you would otherwise propose a listed item, name
+   it as excluded before, with the issue number (e.g. "excluded before in
+   #42: <reason>"), and do not propose it again unless the user asks.
 
 This produces the implementation task list in the issue. Every referenced file path should be verified to exist (or confirmed as a new file to create).
 

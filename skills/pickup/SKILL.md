@@ -77,7 +77,7 @@ Read each referenced step file in order. Each file is short (<120 lines) and cov
 
 | Steps | File | Purpose |
 |-------|------|---------|
-| 1–6 | `steps/worktree.md` | Fetch issue, set in-progress label, create branch and worktree, merge permissions, detect stacks |
+| 1–6 | `steps/worktree.md` | Fetch issue, set in-progress label, create branch and worktree, merge permissions, detect stacks, record the issue's out-of-scope list in `docs/out-of-scope.md` |
 | 7–8 | `steps/plan.md` | Viability check, pause for approval (and error handling) |
 | 9–13 | `steps/tdd.md` | Session state, parse tasks, search-first, dependency analysis, execute loop |
 | 14 | `steps/verify.md` | Spec compliance sweep + completion report |
@@ -102,6 +102,7 @@ Do not reorder steps and do not skip a file — each encodes a contract checked 
 
 **Libraries used:**
 - `lib/session-state.js` — Persist task progress across context compactions and sessions
+- `lib/out-of-scope.js` — Append the issue's top-level out-of-scope list to `docs/out-of-scope.md` (Step 6c), committed before task 1
 
 **After pickup completes:**
 - `envoy:review` — Run comprehensive review (auto-invoked)
