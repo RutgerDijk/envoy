@@ -449,10 +449,13 @@ test('every skills/<name>/ folder lines up with its SKILL.md', () => {
 
 // --- fixed call sites -------------------------------------------------------
 
-test('brainstorm calls write-tasks.js through ${CLAUDE_SKILL_DIR} (both calls)', () => {
+test('brainstorm calls write-tasks.js through ${CLAUDE_SKILL_DIR} (both render calls)', () => {
   const s = read('skills/brainstorm/SKILL.md');
-  const calls = s.match(/node "\$\{CLAUDE_SKILL_DIR\}\/write-tasks\.js"/g) || [];
-  assert.strictEqual(calls.length, 2, `expected 2 write-tasks.js calls via CLAUDE_SKILL_DIR, got ${calls.length}`);
+  const all = s.match(/write-tasks\.js" /g) || [];
+  const calls = s.match(/node "\$\{CLAUDE_SKILL_DIR\}\/write-tasks\.js" "\$ISSUE_NUMBER"/g) || [];
+  const checks = s.match(/node "\$\{CLAUDE_SKILL_DIR\}\/write-tasks\.js" --check /g) || [];
+  assert.strictEqual(calls.length, 2, `expected 2 write-tasks.js render calls via CLAUDE_SKILL_DIR, got ${calls.length}`);
+  assert.strictEqual(all.length, calls.length + checks.length, 'every write-tasks.js call goes through ${CLAUDE_SKILL_DIR}');
   assert.ok(!/dirname/.test(s), 'brainstorm must not resolve its own dir with dirname');
 });
 
@@ -1272,8 +1275,7 @@ test('brainstorm builder prompt gives both paths and asks, as the implementer, f
 });
 
 test('brainstorm builder check loop: one AskUserQuestion per question, payload updated, at most two runs', () => {
-  const t = (readIfExists(BS_BUILDER_REL) + '\n' + bsSection(/^### Phase 4: Create GitHub Issue and Task Handoff.*$/m, /^### Phase 5/m))
-    .replace(/\s+/g, ' ');
+  const t = readIfExists(BS_BUILDER_REL).replace(/\s+/g, ' ');
   assert.ok(/AskUserQuestion/.test(t) && /one (question )?per call/i.test(t), 'each question goes to AskUserQuestion, one per call');
   assert.ok(/update the payload/i.test(t), 'the payload is updated with the answers');
   assert.ok(/at most two|at most twice/i.test(t), 'the check runs at most two times in total');
@@ -1290,6 +1292,107 @@ test('brainstorm SKILL.md stays below 20000 bytes', () => {
   const size = Buffer.byteLength(read(BS_SKILL_REL), 'utf8');
   assert.ok(size < 20000, `SKILL.md is ${size} bytes`);
 });
+
+// --- task-18 fix round -------------------------------------------------------
+
+const WRITE_TASKS = path.join(REPO_ROOT, 'skills', 'brainstorm', 'write-tasks.js');
+
+function payloadFixture(payload) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'write-tasks-check-'));
+  tmpRoots.push(dir);
+  const file = path.join(dir, 'payload.json');
+  fs.writeFileSync(file, JSON.stringify(payload));
+  return { dir, file };
+}
+
+function specTask(extra = {}) {
+  return Object.assign({
+    id: 'task-1', title: 'T', intent: 'why',
+    behavior: ['Given a, when b, then c'], files: ['a.js'], acceptance: ['ok'],
+  }, extra);
+}
+
+function runCheck(payload) {
+  const { dir, file } = payloadFixture(payload);
+  const r = spawnSync(process.execPath, [WRITE_TASKS, '--check', file], { cwd: dir, encoding: 'utf8' });
+  return { r, dir };
+}
+
+test('write-tasks --check passes a valid payload with no issue number and writes nothing', () => {
+  const { r, dir } = runCheck({ $schemaVersion: '1', strategy: 'batch', tasks: [specTask()] });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(!fs.existsSync(path.join(dir, '.envoy-tasks')), '--check must not write .envoy-tasks/');
+  assert.ok(!/envoy-tasks:/.test(r.stdout), '--check prints no issue markdown');
+});
+
+test('write-tasks --check fails a payload whose task has no behavior', () => {
+  const t = specTask();
+  delete t.behavior;
+  const { r } = runCheck({ $schemaVersion: '1', tasks: [t] });
+  assert.strictEqual(r.status, 1);
+  assert.ok(/behavior/.test(r.stderr), `stderr names the missing field: ${r.stderr}`);
+});
+
+test('write-tasks --check fails a reviewFocus list of six lines', () => {
+  const { r } = runCheck({ $schemaVersion: '1', tasks: [specTask({ reviewFocus: ['1', '2', '3', '4', '5', '6'] })] });
+  assert.strictEqual(r.status, 1);
+  assert.ok(/reviewFocus/.test(r.stderr), `stderr names reviewFocus: ${r.stderr}`);
+});
+
+test('brainstorm validates the payload with write-tasks --check after the builder check and before gh issue create', () => {
+  const p4 = bsSection(/^### Phase 4: Create GitHub Issue and Task Handoff.*$/m, /^### /m);
+  const check = p4.indexOf('steps/builder-check.md');
+  const validate = p4.search(/node "\$\{CLAUDE_SKILL_DIR\}\/write-tasks\.js" --check \S+/);
+  const create = p4.indexOf('gh issue create');
+  assert.ok(validate > check && check >= 0, 'the --check command comes after the builder check');
+  assert.ok(validate >= 0 && validate < create, 'the --check command comes before gh issue create');
+  const flat = p4.replace(/\s+/g, ' ');
+  assert.ok(/fix the payload and validate again/i.test(flat), 'on failure: fix the payload and validate again');
+  assert.ok(/never create the issue with an invalid payload/i.test(flat), 'never create the issue with an invalid payload');
+});
+
+test('brainstorm existing-issue mode validates the payload before gh issue edit and names both steps by their labels', () => {
+  const p4 = bsSection(/^### Phase 4: Create GitHub Issue and Task Handoff.*$/m, /^### /m);
+  const ex = bsSection(/^### Phase 4 — existing-issue mode.*$/m, /^### /m);
+  for (const label of ['Step 1b — Builder check', 'Step 1c — Validate the payload']) {
+    assert.ok(p4.includes(`**${label}.**`), `Phase 4 carries the bold label **${label}.**`);
+    assert.ok(ex.includes(label), `existing-issue mode refers to "${label}"`);
+  }
+  assert.ok(!/step 1b above/.test(ex), 'no loose "step 1b above" reference');
+  const v = ex.search(/write-tasks\.js" --check|Step 1c — Validate the payload/);
+  assert.ok(v >= 0 && v < ex.indexOf('gh issue edit'), 'validation is named before gh issue edit');
+});
+
+test('brainstorm SKILL.md keeps the builder-check paths on unbroken lines', () => {
+  const s = read(BS_SKILL_REL);
+  assert.ok(/^- payload file: /m.test(s) && /^- schema path: /m.test(s), 'payload file and schema path are list items');
+  assert.ok(!/Paths\n\s*for the check:/.test(s), 'no "Paths / for the check:" line break');
+});
+
+test('brainstorm builder check retries once on an unparseable reply, outside the two-run cap, then skips', () => {
+  const t = readIfExists(BS_BUILDER_REL).replace(/\s+/g, ' ');
+  assert.ok(/not (exactly )?one parseable json block/i.test(t), 'names the bad-reply case: not one parseable json block');
+  assert.ok(/dispatch (it )?again once/i.test(t), 'a bad reply is dispatched again once');
+  assert.ok(/does not count toward the two-run cap/i.test(t), 'the retry does not count toward the two-run cap');
+  assert.ok(/check was skipped/i.test(t) && /continue/i.test(t), 'a second bad reply: tell the user the check was skipped and continue');
+});
+
+test('brainstorm builder check gates adopted lines through one AskUserQuestion with Keep all / Strike lines', () => {
+  const t = readIfExists(BS_BUILDER_REL).replace(/\s+/g, ' ');
+  assert.ok(/one AskUserQuestion/i.test(t), 'one AskUserQuestion shows the proposed constraints and reviewFocus');
+  assert.ok(t.includes('"Keep all (Recommended)"') && t.includes('"Strike lines"'), 'the two options are "Keep all (Recommended)" and "Strike lines"');
+  assert.ok(/remove the lines the user strikes/i.test(t), 'struck lines are removed');
+  assert.ok(!/conflict with what the user approved in Phase 3\.5/.test(t), 'no vague Phase 3.5 conflict rule');
+  assert.ok(/trim[^.]*reviewFocus[^.]*5|reviewFocus[^.]*trim[^.]*5/i.test(t), 'a reviewFocus list longer than 5 is trimmed to 5');
+});
+
+test('brainstorm builder check second run: payload rewritten before each run, run 2 merged with run 1, one gate after the last run', () => {
+  const t = readIfExists(BS_BUILDER_REL).replace(/\s+/g, ' ');
+  assert.ok(/rewrite the payload file at its path before each run/i.test(t), 'the payload file is rewritten at its path before each run');
+  assert.ok(/merged? with (those from )?run 1/i.test(t) || /merge[^.]*run 2[^.]*run 1/i.test(t), 'run 2 constraints and reviewFocus are merged with run 1');
+  assert.ok(/after the last run/i.test(t), 'one summary/gate after the last run');
+});
+
 
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
