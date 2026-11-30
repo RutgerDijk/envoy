@@ -368,6 +368,14 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `.github/dependabot.yml`
 - `.github/CODEOWNERS`
 
+## One-Way Changes
+
+A change to a path that matches one of these globs is hard to undo after it ships, so `lib/pr-evidence.js` marks the PR `one-way: <reason>` in its `## Reversibility` section. One backticked glob per bullet, then a short reason; glob syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `.github/workflows/*release*` — release workflow, a published release or tag cannot be unpublished
+- `.github/workflows/*deploy*` — deploy workflow, a deploy reaches production before a revert does
+- `.github/workflows/*publish*` — publish workflow, a published package version cannot be reused
+
 ## Resources
 
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)

@@ -222,6 +222,14 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/postgresql.conf`
 - `**/.pgpass`
 
+## One-Way Changes
+
+A change to a path that matches one of these globs is hard to undo after it ships, so `lib/pr-evidence.js` marks the PR `one-way: <reason>` in its `## Reversibility` section. One backticked glob per bullet, then a short reason; glob syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/migrations/**` — schema migration, needs a down-migration to undo
+- `**/*.sql` — schema DDL or data change, a dropped column or rewritten row does not come back
+- `**/pg_hba.conf` — database access rules, a lock-out needs server access to undo
+
 ## Resources
 
 - [PostgreSQL Documentation](https://www.postgresql.org/docs/)

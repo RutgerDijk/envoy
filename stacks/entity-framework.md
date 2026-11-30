@@ -298,6 +298,14 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/*.sql`
 - `**/appsettings*.json`
 
+## One-Way Changes
+
+A change to a path that matches one of these globs is hard to undo after it ships, so `lib/pr-evidence.js` marks the PR `one-way: <reason>` in its `## Reversibility` section. One backticked glob per bullet, then a short reason; glob syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/Migrations/**` — schema migration, needs a down-migration to undo
+- `**/*ModelSnapshot.cs` — EF model snapshot, a later migration is built on it
+- `**/*DbContext.cs` — DbContext model change, alters the generated schema
+
 ## Resources
 
 - [EF Core Documentation](https://learn.microsoft.com/en-us/ef/core/)

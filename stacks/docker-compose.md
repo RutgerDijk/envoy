@@ -327,6 +327,15 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/docker-entrypoint*.sh`
 - `**/.env`
 
+## One-Way Changes
+
+A change to a path that matches one of these globs is hard to undo after it ships, so `lib/pr-evidence.js` marks the PR `one-way: <reason>` in its `## Reversibility` section. One backticked glob per bullet, then a short reason; glob syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/docker-compose*.yml` — volume or data-path change, data written to the new path stays there
+- `**/docker-compose*.yaml` — volume or data-path change, data written to the new path stays there
+- `**/compose*.yml` — volume or data-path change, data written to the new path stays there
+- `**/compose*.yaml` — volume or data-path change, data written to the new path stays there
+
 ## Resources
 
 - [Docker Compose Documentation](https://docs.docker.com/compose/)

@@ -295,6 +295,16 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/*oidc*`
 - `**/*claims*`
 
+## One-Way Changes
+
+A change to a path that matches one of these globs is hard to undo after it ships, so `lib/pr-evidence.js` marks the PR `one-way: <reason>` in its `## Reversibility` section. One backticked glob per bullet, then a short reason; glob syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/*jwt*` — token format or claims change, tokens already issued keep the old shape
+- `**/*Claims*` — claims format change, issued tokens and stored sessions keep the old claims
+- `**/*SigningKey*` — signing key change, tokens signed with the old key stop validating
+- `**/keys/**` — key material change, a rotated or deleted key cannot be restored from git
+- `**/*.pem` — key or certificate format change, clients pin or cache it
+
 ## Resources
 
 - [ASP.NET Core Authentication](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/)
