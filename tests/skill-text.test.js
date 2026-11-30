@@ -1542,6 +1542,86 @@ test('brainstorm Phase 1.5 reads docs/out-of-scope.md and names items excluded b
 });
 
 
+// --- debugging: one red command becomes the test (#100 task-22) ------------
+
+const DEBUG_SKILL_REL = 'skills/systematic-debugging/SKILL.md';
+
+function debugPhase(t, heading, nextHeading) {
+  const start = t.indexOf(heading);
+  assert.ok(start >= 0, `${heading} exists`);
+  const end = nextHeading ? t.indexOf(nextHeading, start + heading.length) : -1;
+  return t.slice(start, end > start ? end : undefined).replace(/\s+/g, ' ');
+}
+
+function stackSection(rel, name) {
+  const t = read(rel);
+  const m = t.match(new RegExp(`\\n## ${name}\\n([\\s\\S]*?)(?=\\n## |$)`));
+  return m ? m[1] : null;
+}
+
+test('systematic-debugging carries no .NET/React layer block and no localhost:5000 curl', () => {
+  const t = read(DEBUG_SKILL_REL);
+  assert.ok(!t.includes('localhost:5000'), 'no localhost:5000 in the skill');
+  assert.ok(!t.includes('For .NET/React stack'), 'no "For .NET/React stack" line in the skill');
+});
+
+test('systematic-debugging Phase 1 points a layer-boundary check at the stack profile ## Debugging section', () => {
+  const p1 = debugPhase(read(DEBUG_SKILL_REL), '### Phase 1', '### Phase 2');
+  assert.ok(/each layer boundary/i.test(p1), 'keeps a generic "each layer boundary" check');
+  assert.ok(/## Debugging/.test(p1), 'points at the detected stack profile ## Debugging section');
+});
+
+test('systematic-debugging Phase 1 exit gate: one deterministic, seconds-fast red command, flaky made to fail more often, minimised', () => {
+  const p1 = debugPhase(read(DEBUG_SKILL_REL), '### Phase 1', '### Phase 2');
+  assert.ok(/exit gate/i.test(p1), 'Phase 1 names its exit gate');
+  assert.ok(/\bone command\b/i.test(p1), 'the gate is one command');
+  assert.ok(/fails deterministically/i.test(p1), 'the command fails deterministically');
+  assert.ok(/runs in seconds/i.test(p1), 'the command runs in seconds');
+  assert.ok(/flaky/i.test(p1) && /fail more often/i.test(p1), 'a flaky repro is first made to fail more often');
+  assert.ok(/minimi[sz]e/i.test(p1) && /before Phase 2/i.test(p1), 'the repro is minimised before Phase 2');
+});
+
+test('systematic-debugging Phase 3 still forms one hypothesis at a time', () => {
+  const p3 = debugPhase(read(DEBUG_SKILL_REL), '### Phase 3', '### Phase 4');
+  assert.ok(/Form Single Hypothesis/.test(p3), 'keeps "Form Single Hypothesis"');
+  assert.ok(/one hypothesis at a time/i.test(p3), 'says "one hypothesis at a time"');
+  assert.ok(/one variable at a time/i.test(p3), 'keeps "one variable at a time"');
+});
+
+test('systematic-debugging Phase 4: the Phase 1 command becomes the test, [DEBUG-<id>] lines are removed by tag, the fix commit states the hypothesis', () => {
+  const t = read(DEBUG_SKILL_REL);
+  assert.ok(t.includes('DEBUG-'), 'the skill mentions a DEBUG- tag');
+  const p4 = debugPhase(t, '### Phase 4', '## Red Flags');
+  assert.ok(/Phase 1 command/i.test(p4) && /made permanent/i.test(p4), 'the test is the Phase 1 command made permanent');
+  assert.ok(p4.includes('[DEBUG-<id>]'), 'temporary log lines carry a [DEBUG-<id>] tag');
+  assert.ok(/grep -rn '\\\[DEBUG-<id>\\\]'/.test(p4), 'removal searches the tag with grep -rn');
+  assert.ok(/before the fix commit/i.test(p4), 'the tagged lines go before the fix commit');
+  assert.ok(/commit message states the confirmed hypothesis/i.test(p4), 'the fix commit message states the confirmed hypothesis');
+});
+
+test('stacks/dotnet.md has a ## Debugging section with the API curl, Serilog and PostgreSQL checks, before ## Resources', () => {
+  const body = stackSection('stacks/dotnet.md', 'Debugging');
+  assert.ok(body, 'stacks/dotnet.md has ## Debugging');
+  assert.ok(body.includes('curl -v http://localhost:5000/api/endpoint'), 'carries the curl example');
+  assert.ok(/Serilog/.test(body), 'names Serilog');
+  assert.ok(/PostgreSQL/.test(body), 'names PostgreSQL');
+  const t = read('stacks/dotnet.md');
+  assert.ok(t.indexOf('## Sensitive Paths') < t.indexOf('## Debugging') && t.indexOf('## Debugging') < t.indexOf('## Resources'),
+    '## Debugging sits after ## Sensitive Paths and before ## Resources');
+});
+
+test('stacks/react.md has a ## Debugging section with the browser console, network tab and API response checks, before ## Resources', () => {
+  const body = stackSection('stacks/react.md', 'Debugging');
+  assert.ok(body, 'stacks/react.md has ## Debugging');
+  assert.ok(/console/i.test(body), 'names the browser console');
+  assert.ok(/network tab/i.test(body), 'names the network tab');
+  assert.ok(/API response/i.test(body), 'names the API response');
+  const t = read('stacks/react.md');
+  assert.ok(t.indexOf('## Sensitive Paths') < t.indexOf('## Debugging') && t.indexOf('## Debugging') < t.indexOf('## Resources'),
+    '## Debugging sits after ## Sensitive Paths and before ## Resources');
+});
+
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
