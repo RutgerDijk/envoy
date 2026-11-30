@@ -156,5 +156,37 @@ test('the embedded block carries constraints and reviewFocus and the payload sta
   assert.ok(enforceSpecFields(recovered).ok, 'enforceSpecFields accepts the new fields');
 });
 
+// ── top-level out-of-scope list (#100 task-20) ────────────────────
+const oosPayload = JSON.parse(JSON.stringify(specPayload));
+oosPayload.outOfScope = [
+  { item: 'Dark mode', reason: 'not needed yet' },
+  { item: 'Cloud sync', reason: 'separate issue' },
+];
+
+test('renderTasksSection renders ## Out of scope after the tasks, one bullet per entry', () => {
+  const md = renderTasksSection(oosPayload);
+  const o = md.indexOf('## Out of scope');
+  const t = md.indexOf('## Tasks');
+  assert.ok(o !== -1, 'has an Out of scope heading');
+  assert.ok(t < o, 'Out of scope comes after Tasks');
+  assert.ok(md.includes('- Dark mode — not needed yet'), 'first entry rendered');
+  assert.ok(md.includes('- Cloud sync — separate issue'), 'second entry rendered');
+});
+
+test('renderTasksSection omits ## Out of scope when absent or empty', () => {
+  assert.ok(!renderTasksSection(specPayload).includes('## Out of scope'), 'absent renders nothing');
+  const empty = JSON.parse(JSON.stringify(specPayload));
+  empty.outOfScope = [];
+  assert.ok(!renderTasksSection(empty).includes('## Out of scope'), 'empty renders nothing');
+});
+
+test('the embedded block carries the top-level outOfScope and the payload stays valid', () => {
+  const recovered = extractEmbeddedBlock(renderEmbeddedBlock(oosPayload));
+  assert.deepStrictEqual(recovered.outOfScope, oosPayload.outOfScope);
+  const r = validate('tasks', recovered);
+  assert.ok(r.valid, JSON.stringify(r.errors));
+  assert.ok(enforceSpecFields(recovered).ok, 'enforceSpecFields accepts outOfScope');
+});
+
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed > 0 ? 1 : 0);

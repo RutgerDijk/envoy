@@ -375,6 +375,28 @@ test('tasks rejects a reviewFocus of 6 lines', () => {
   assert.ok(r.errors.includes('tasks[0].reviewFocus: expected at most 5 items'), JSON.stringify(r.errors));
 });
 
+test('tasks accepts a top-level outOfScope list of { item, reason } (#100 task-20)', () => {
+  const r = validate('tasks', tasksWith({ outOfScope: [{ item: 'Dark mode', reason: 'not needed yet' }] }));
+  assert.strictEqual(r.valid, true, JSON.stringify(r.errors));
+});
+
+test('tasks rejects a top-level outOfScope item without a reason (#100 task-20)', () => {
+  const r = validate('tasks', tasksWith({ outOfScope: [{ item: 'Dark mode' }] }));
+  assert.strictEqual(r.valid, false);
+  assert.ok(r.errors.some(e => e.startsWith('outOfScope[0]') && e.includes('reason')), JSON.stringify(r.errors));
+});
+
+test('tasks rejects a top-level outOfScope of plain strings (#100 task-20)', () => {
+  const r = validate('tasks', tasksWith({ outOfScope: ['Dark mode'] }));
+  assert.strictEqual(r.valid, false);
+  assert.ok(r.errors.some(e => e.startsWith('outOfScope[0]')), JSON.stringify(r.errors));
+});
+
+test('tasks keeps per-task outOfScope as a string list (#100 task-20)', () => {
+  const r = validate('tasks', tasksWith(null, { outOfScope: ['not this'] }));
+  assert.strictEqual(r.valid, true, JSON.stringify(r.errors));
+});
+
 // ═══════════════════════════════════════════════════════════════════
 // Summary
 // ═══════════════════════════════════════════════════════════════════

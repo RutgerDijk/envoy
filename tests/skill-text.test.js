@@ -1506,6 +1506,33 @@ test('brainstorm builder check second run: the rewrite before a run carries answ
   assert.strictEqual(hits.length, 1, `"answers and untestable-line edits only" is stated exactly once (found ${hits.length})`);
   assert.ok(/constraints and reviewFocus wait for the gate/i.test(t), 'constraints and reviewFocus wait for the gate');
 });
+// --- out-of-scope ledger (#100 task-20) ------------------------------------
+
+test('pickup worktree.md appends the out-of-scope list and commits it before task 1', () => {
+  const t = read('skills/pickup/steps/worktree.md');
+  assert.ok(/node "\$\{CLAUDE_SKILL_DIR\}\/\.\.\/\.\.\/lib\/out-of-scope\.js" append <n> \.envoy-tasks\/<n>\.json/i.test(t),
+    'runs the out-of-scope append CLI on the task file');
+  assert.ok(/docs: record what #<n> leaves out/i.test(t), 'commit message "docs: record what #<n> leaves out"');
+  assert.ok(t.includes('git add -- docs/out-of-scope.md'), 'stages docs/out-of-scope.md by explicit path');
+  assert.ok(/git diff --cached --quiet -- docs\/out-of-scope\.md/.test(t), 'guards against an empty commit');
+  assert.ok(/before task 1/i.test(t), 'runs before task 1');
+});
+
+test('pickup SKILL.md names docs/out-of-scope.md and lib/out-of-scope.js', () => {
+  const t = read('skills/pickup/SKILL.md');
+  assert.ok(t.includes('docs/out-of-scope.md'), 'names docs/out-of-scope.md');
+  assert.ok(/^- `lib\/out-of-scope\.js`/m.test(t), 'lists lib/out-of-scope.js under Libraries used');
+});
+
+test('brainstorm Phase 1.5 reads docs/out-of-scope.md and names items excluded before', () => {
+  const t = read('skills/brainstorm/SKILL.md');
+  const start = t.indexOf('### Phase 1.5');
+  const end = t.indexOf('### Phase 2', start);
+  const phase = t.slice(start, end).replace(/\s+/g, ' ');
+  assert.ok(phase.includes('docs/out-of-scope.md'), 'Phase 1.5 names docs/out-of-scope.md');
+  assert.ok(/excluded before/i.test(phase), 'names a listed item as excluded before');
+  assert.ok(/issue number/i.test(phase), 'with the issue number');
+});
 
 
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }

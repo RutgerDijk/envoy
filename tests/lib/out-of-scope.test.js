@@ -1,0 +1,145 @@
+#!/usr/bin/env node
+/**
+ * Out-of-scope ledger — Test Suite (#100 task-20).
+ *
+ * Run: node tests/lib/out-of-scope.test.js
+ *
+ * lib/out-of-scope.js appends the ideas an issue left out to
+ * docs/out-of-scope.md, so a later brainstorm does not propose them again.
+ */
+
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+let passed = 0;
+let failed = 0;
+
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+    process.stdout.write(`  \x1b[32m✓\x1b[0m ${name}\n`);
+  } catch (err) {
+    failed++;
+    process.stdout.write(`  \x1b[31m✗\x1b[0m ${name}\n    ${err.message}\n`);
+  }
+}
+
+const MODULE = path.join(__dirname, '..', '..', 'lib', 'out-of-scope.js');
+const tmpRoots = [];
+function tmp() {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'envoy-oos-'));
+  tmpRoots.push(d);
+  return d;
+}
+function load() {
+  return require(MODULE);
+}
+function ledger(root) {
+  return path.join(root, 'docs', 'out-of-scope.md');
+}
+function cli(cwd, args) {
+  return spawnSync(process.execPath, [MODULE, ...args], { cwd, encoding: 'utf8' });
+}
+
+// --- append() ---------------------------------------------------------------
+
+test('append creates docs/ and docs/out-of-scope.md with a one-line heading when missing', () => {
+  const root = tmp();
+  const added = load().append(root, 42, [{ item: 'Dark mode', reason: 'not needed yet' }]);
+  const text = fs.readFileSync(ledger(root), 'utf8');
+  const lines = text.split('\n');
+  assert.ok(/^# \S/.test(lines[0]), `first line is a heading: ${lines[0]}`);
+  assert.ok(text.includes('- #42: Dark mode — not needed yet\n'), text);
+  assert.deepStrictEqual(added, ['- #42: Dark mode — not needed yet']);
+});
+
+test('append adds one line per item to an existing file and keeps what was there', () => {
+  const root = tmp();
+  const { append } = load();
+  append(root, 1, [{ item: 'A', reason: 'ra' }]);
+  const added = append(root, 2, [{ item: 'B', reason: 'rb' }, { item: 'C', reason: 'rc' }]);
+  const text = fs.readFileSync(ledger(root), 'utf8');
+  assert.ok(text.includes('- #1: A — ra\n'), text);
+  assert.ok(text.includes('- #2: B — rb\n'), text);
+  assert.ok(text.includes('- #2: C — rc\n'), text);
+  assert.strictEqual((text.match(/^# /gm) || []).length, 1, 'only one heading');
+  assert.deepStrictEqual(added, ['- #2: B — rb', '- #2: C — rc']);
+});
+
+test('append does not add a line that is already present', () => {
+  const root = tmp();
+  const { append } = load();
+  append(root, 5, [{ item: 'X', reason: 'rx' }]);
+  const added = append(root, 5, [{ item: 'X', reason: 'rx' }, { item: 'Y', reason: 'ry' }]);
+  const text = fs.readFileSync(ledger(root), 'utf8');
+  assert.strictEqual((text.match(/- #5: X — rx/g) || []).length, 1, text);
+  assert.deepStrictEqual(added, ['- #5: Y — ry']);
+});
+
+test('append with no new line leaves the file byte-identical', () => {
+  const root = tmp();
+  const { append } = load();
+  append(root, 5, [{ item: 'X', reason: 'rx' }]);
+  const before = fs.readFileSync(ledger(root), 'utf8');
+  const added = append(root, 5, [{ item: 'X', reason: 'rx' }]);
+  assert.deepStrictEqual(added, []);
+  assert.strictEqual(fs.readFileSync(ledger(root), 'utf8'), before);
+});
+
+test('append adds a missing trailing newline before its first line', () => {
+  const root = tmp();
+  fs.mkdirSync(path.join(root, 'docs'));
+  fs.writeFileSync(ledger(root), '# Out of scope\n- #1: A — ra');
+  load().append(root, 2, [{ item: 'B', reason: 'rb' }]);
+  assert.strictEqual(fs.readFileSync(ledger(root), 'utf8'), '# Out of scope\n- #1: A — ra\n- #2: B — rb\n');
+});
+
+// --- CLI --------------------------------------------------------------------
+
+function tasksFile(root, extra) {
+  const p = path.join(root, 'tasks.json');
+  fs.writeFileSync(p, JSON.stringify(Object.assign({ $schemaVersion: '1', issueNumber: 9, tasks: [] }, extra)));
+  return p;
+}
+
+test('CLI `append <n> <tasks.json>` appends the top-level outOfScope relative to cwd', () => {
+  const root = tmp();
+  const p = tasksFile(root, { outOfScope: [{ item: 'Sync to cloud', reason: 'separate issue' }] });
+  const r = cli(root, ['append', '9', p]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(fs.readFileSync(ledger(root), 'utf8').includes('- #9: Sync to cloud — separate issue\n'));
+});
+
+test('CLI with no top-level outOfScope prints a note, exits 0 and creates no file', () => {
+  const root = tmp();
+  const r = cli(root, ['append', '9', tasksFile(root, {})]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok((r.stdout + r.stderr).trim().length > 0, 'prints a note');
+  assert.ok(!fs.existsSync(ledger(root)), 'no file created');
+});
+
+test('CLI with an empty outOfScope list exits 0 and creates no file', () => {
+  const root = tmp();
+  const r = cli(root, ['append', '9', tasksFile(root, { outOfScope: [] })]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(!fs.existsSync(ledger(root)), 'no file created');
+});
+
+test('CLI usage errors exit 2', () => {
+  const root = tmp();
+  const p = tasksFile(root, { outOfScope: [{ item: 'a', reason: 'b' }] });
+  for (const args of [[], ['append'], ['append', '9'], ['bogus', '9', p], ['append', '0', p], ['append', '#9', p], ['append', '9x', p]]) {
+    const r = cli(root, args);
+    assert.strictEqual(r.status, 2, `args ${JSON.stringify(args)} exit ${r.status}`);
+  }
+  assert.ok(!fs.existsSync(ledger(root)), 'no file created on usage errors');
+});
+
+for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
+process.exit(failed > 0 ? 1 : 0);
