@@ -1594,8 +1594,8 @@ test('systematic-debugging Phase 4: the Phase 1 command becomes the test, [DEBUG
   const p4 = debugPhase(t, '### Phase 4', '## Red Flags');
   assert.ok(/Phase 1 command/i.test(p4) && /made permanent/i.test(p4), 'the test is the Phase 1 command made permanent');
   assert.ok(p4.includes('[DEBUG-<id>]'), 'temporary log lines carry a [DEBUG-<id>] tag');
-  assert.ok(/grep -rn '\\\[DEBUG-<id>\\\]'/.test(p4), 'removal searches the tag with grep -rn');
-  assert.ok(/before the fix commit/i.test(p4), 'the tagged lines go before the fix commit');
+  assert.ok(p4.includes("git grep -n --untracked '\\[DEBUG-<id>\\]'"), 'removal searches the tag with git grep -n --untracked');
+  assert.ok(/before the test commit/i.test(p4), 'the tagged lines are removed before the test commit');
   assert.ok(/commit message states the confirmed hypothesis/i.test(p4), 'the fix commit message states the confirmed hypothesis');
 });
 
@@ -1619,6 +1619,59 @@ test('stacks/react.md has a ## Debugging section with the browser console, netwo
   const t = read('stacks/react.md');
   assert.ok(t.indexOf('## Sensitive Paths') < t.indexOf('## Debugging') && t.indexOf('## Debugging') < t.indexOf('## Resources'),
     '## Debugging sits after ## Sensitive Paths and before ## Resources');
+});
+
+
+// --- task-22 fix round -------------------------------------------------------
+
+test('systematic-debugging Phase 4 removes [DEBUG-<id>] lines before the test commit and Verify re-runs the search', () => {
+  const p4 = debugPhase(read(DEBUG_SKILL_REL), '### Phase 4', '## Red Flags');
+  const removeAt = p4.search(/remove every `\[DEBUG-<id>\]` line/i);
+  const testCommitAt = p4.indexOf('Commit: `test(<scope>)');
+  assert.ok(removeAt >= 0, 'Phase 4 says to remove every [DEBUG-<id>] line');
+  assert.ok(testCommitAt > removeAt, 'the removal step comes before the test commit step');
+  assert.ok(/replace `<id>` with the real id/i.test(p4), 'says to replace <id> with the real id');
+  const verify = debugPhase(read(DEBUG_SKILL_REL), '**Verify Fix**', '**If 3+ Fixes Failed');
+  assert.ok(verify.includes("git grep -n --untracked '\\[DEBUG-<id>\\]'") && /prints nothing/i.test(verify),
+    'Verify keeps the final search-prints-nothing check');
+  assert.ok(!/grep -rn '\\\[DEBUG-<id>\\\]' \./.test(p4), 'no unbounded grep -rn over the whole tree (node_modules, .git)');
+});
+
+test('systematic-debugging Phase 4 fix commit carries a "Root cause:" body line', () => {
+  const p4 = debugPhase(read(DEBUG_SKILL_REL), '### Phase 4', '## Red Flags');
+  assert.ok(p4.includes('`Root cause: <confirmed hypothesis>`'), 'the fix commit body line "Root cause: <confirmed hypothesis>"');
+});
+
+test('systematic-debugging Phase 1 escape hatch: no command possible -> tell the user, nearest check, user OK before Phase 2', () => {
+  const t = read(DEBUG_SKILL_REL);
+  const p1 = debugPhase(t, '### Phase 1', '### Phase 2');
+  assert.ok(/no command is possible/i.test(p1), 'names the case where no command is possible');
+  assert.ok(/UI-only/i.test(p1) && /prod-only/i.test(p1), 'gives UI-only and prod-only as examples');
+  assert.ok(/nearest check/i.test(p1), 'states the nearest check');
+  assert.ok(/Playwright script/i.test(p1) && /log query/i.test(p1) && /expected vs actual/i.test(p1),
+    'nearest check: a Playwright script, a log query, or manual steps with expected vs actual');
+  assert.ok(/user's OK before Phase 2/i.test(p1), "gets the user's OK before Phase 2");
+  const qr = t.split('\n').find((l) => l.startsWith('| **1. Root Cause**')) || '';
+  assert.ok(/nearest check/i.test(qr) && /user's OK/i.test(qr), 'Quick Reference Phase 1 row allows the same exception');
+  const flag = t.split('\n').find((l) => /^- Forming a hypothesis before you have one red command/.test(l)) || '';
+  assert.ok(/nearest check/i.test(flag) && /user's OK/i.test(flag), 'the Red Flag allows the same exception');
+});
+
+test('root-cause-tracing.md tags its temporary log examples with [DEBUG-<id>]', () => {
+  const t = read('skills/systematic-debugging/root-cause-tracing.md');
+  assert.ok(/_logger\.LogDebug\("\[DEBUG-<id>\] GetByIdAsync/.test(t), 'the .NET LogDebug example carries [DEBUG-<id>]');
+  assert.ok(/console\.debug\('\[DEBUG-<id>\] useUser called'/.test(t), 'the React console.debug example carries [DEBUG-<id>]');
+  const rows = t.split('\n').filter((l) => /^\| (\.NET|React) \| `(_logger\.LogDebug|console\.debug)/.test(l));
+  assert.strictEqual(rows.length, 2, 'the two logging rows of the Stack Trace Tips table exist');
+  for (const r of rows) assert.ok(r.includes('[DEBUG-<id>]'), `the table row names the tag: ${r}`);
+});
+
+test('stack ## Debugging examples search the tag with git grep -n --untracked', () => {
+  for (const rel of ['stacks/react.md', 'stacks/dotnet.md']) {
+    const body = stackSection(rel, 'Debugging') || '';
+    assert.ok(/git grep -n --untracked '\\\[DEBUG-142\\\]'/.test(body), `${rel} uses git grep -n --untracked`);
+    assert.ok(!/grep -rn '\\\[DEBUG-/.test(body), `${rel} has no grep -rn form left`);
+  }
 });
 
 
