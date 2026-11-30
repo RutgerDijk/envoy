@@ -117,12 +117,38 @@ test('oneWayRules globs match with matchesSensitivePath semantics', () => {
 
 const SIX = {
   'entity-framework': 'src/Data/Migrations/20260101_Init.cs',
-  postgresql: 'db/schema.sql',
-  'jwt-oauth': 'src/Auth/JwtTokenService.cs',
-  'docker-compose': 'docker-compose.yml',
+  postgresql: 'db/migrations/001_init.sql',
+  'jwt-oauth': 'config/keys/signing.pem',
+  'docker-compose': 'deploy/docker-compose.prod.yml',
   'github-actions': '.github/workflows/release.yml',
   openapi: 'api/openapi.yaml',
 };
+
+/** Paths that are NOT one-way: tests, docs, plain queries, a dev compose file, CI. */
+const NOT_ONE_WAY = {
+  postgresql: ['db/queries/report.sql', 'db/schema.sql', 'docs/db.md'],
+  'jwt-oauth': ['src/Auth/JwtServiceTests.cs', 'docs/jwt.md', 'src/Auth/ClaimsMapperTests.cs', 'src/Auth/JwtTokenService.cs'],
+  'docker-compose': ['docker-compose.yml', 'docker-compose.override.yml'],
+  'github-actions': ['.github/workflows/ci.yml'],
+};
+
+for (const [stack, paths] of Object.entries(NOT_ONE_WAY)) {
+  test(`stacks/${stack}.md one-way globs do not hit ${paths.join(', ')}`, () => {
+    const globs = stackLoader.oneWayRules([stack]).map((r) => r.glob);
+    for (const p of paths) assert.ok(!stackLoader.matchesSensitivePath(p, globs), `${stack}: ${p} matched`);
+  });
+}
+
+test('postgresql one-way rules are migrations only', () => {
+  for (const r of stackLoader.oneWayRules(['postgresql'])) assert.ok(/migrations/i.test(r.glob), r.glob);
+});
+
+test('github-actions one-way reasons name what the workflow publishes and what a revert cannot undo', () => {
+  for (const r of stackLoader.oneWayRules(['github-actions'])) {
+    assert.ok(/publish|deploy|release|tag/i.test(r.reason), `names the outward action: ${r.reason}`);
+    assert.ok(/revert/i.test(r.reason), `says what a revert does not undo: ${r.reason}`);
+  }
+});
 
 for (const [stack, sample] of Object.entries(SIX)) {
   test(`stacks/${stack}.md has a One-Way Changes section with glob + reason bullets`, () => {

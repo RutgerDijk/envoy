@@ -348,6 +348,65 @@ test('a valid-JSON handoff of the wrong shape (null) prints a line and keeps rev
   });
 });
 
+test('one unresolvable SHA does not shrink the range: the merge-base fallback runs', () => {
+  withRepo(({ dir, C }) => {
+    // C alone is two-way; the Migrations commit B lies outside the survivors.
+    writeHandoff(dir, handoff([C, 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef']));
+    const rev = sectionText(run(dir, ['--pr-body', dir]).stdout, 'Reversibility');
+    assert.ok(rev.split('\n').some((l) => l.startsWith(`one-way: ${EF_MIGRATION_REASON}`)), rev);
+  });
+});
+
+test('a shallow clone never diffs against the empty tree', () => {
+  withRepo(({ dir, C }) => {
+    const shallow = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-evidence-shallow-')));
+    try {
+      execFileSync('git', ['clone', '-q', '--depth', '1', '--branch', 'feature', `file://${dir}`, shallow], { stdio: 'ignore' });
+      assert.strictEqual(git(shallow, ['rev-parse', '--is-shallow-repository']), 'true');
+      writeHandoff(shallow, handoff([C]));
+      const rev = sectionText(run(shallow, ['--pr-body', shallow]).stdout, 'Reversibility');
+      assert.ok(!/one-way/.test(rev), `C alone touches no one-way file, the whole tree must not be diffed:\n${rev}`);
+      assert.ok(!rev.includes('Migrations'), rev);
+    } finally {
+      fs.rmSync(shallow, { recursive: true, force: true });
+    }
+  });
+});
+
+test('after origin/main and main, the fallback tries origin/HEAD', () => {
+  withFreshRepo(({ dir }) => {
+    git(dir, ['branch', '-m', 'main', 'trunk']);
+    git(dir, ['update-ref', 'refs/remotes/origin/trunk', 'trunk']);
+    git(dir, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk']);
+    writeHandoff(dir, handoff(null));
+    const rev = sectionText(run(dir, ['--pr-body', dir]).stdout, 'Reversibility');
+    assert.ok(rev.split('\n').some((l) => l.startsWith(`one-way: ${EF_MIGRATION_REASON}`)), rev);
+  });
+});
+
+test('tests, docs and plain queries are two-way in a JWT + PostgreSQL project; a signing key is one-way', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-evidence-narrow-')));
+  try {
+    git(dir, ['init', '-q', '-b', 'main']);
+    write(dir, '.gitignore', '.envoy/\n');
+    git(dir, ['add', '--', '.gitignore']);
+    commit(dir, 'Api.csproj', '<Project><PackageReference Include="Npgsql" /><PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" /></Project>\n', 'root');
+    git(dir, ['checkout', '-q', '-b', 'feature']);
+    commit(dir, 'src/Auth/JwtServiceTests.cs', '// t\n', 't');
+    commit(dir, 'docs/jwt.md', '# jwt\n', 'd');
+    const Q = commit(dir, 'db/queries/report.sql', 'select 1;\n', 'q');
+    writeHandoff(dir, handoff(null));
+    let rev = sectionText(run(dir, ['--pr-body', dir]).stdout, 'Reversibility');
+    assert.ok(/^two-way$/m.test(rev), rev);
+    const K = commit(dir, 'config/keys/signing.pem', 'key\n', 'k');
+    writeHandoff(dir, handoff([K, Q]));
+    rev = sectionText(run(dir, ['--pr-body', dir]).stdout, 'Reversibility');
+    assert.ok(/^one-way: /m.test(rev), `positive control (stacks detected):\n${rev}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 section('hotfix: --verification instead of a handoff');
 
 test('the verification file content is the evidence; reversibility still computed', () => {
