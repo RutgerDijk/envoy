@@ -291,6 +291,47 @@ test('an option-shaped or unknown SHA is never passed to git as an option; falls
   });
 });
 
+test('several one-way reasons: first on the one-way: line, the others listed below', () => {
+  withRepo(({ dir, B }) => {
+    const D = commit(dir, 'src/Data/AppDbContext.cs', '// context\n', 'D');
+    const rules = oneWayRules(['entity-framework']);
+    const ctx = rules.find((r) => /DbContext/.test(r.glob));
+    assert.ok(ctx, 'entity-framework needs a DbContext one-way rule');
+    writeHandoff(dir, handoff([D, B]));
+    const rev = sectionText(run(dir, ['--pr-body', dir]).stdout, 'Reversibility');
+    const lines = rev.split('\n');
+    const first = lines.findIndex((l) => l.startsWith('one-way: '));
+    assert.ok(first !== -1, rev);
+    assert.strictEqual(lines.filter((l) => l.startsWith('one-way: ')).length, 1, 'one one-way: line');
+    assert.ok(lines[first].includes(EF_MIGRATION_REASON), 'first matching rule chosen');
+    assert.ok(/first matching rule/i.test(rev), 'says which reason it chose');
+    assert.ok(lines.slice(first + 1).some((l) => l.includes(ctx.reason)), rev);
+  });
+});
+
+test('a long commit range is ordered without pairwise git calls (40 SHAs in a few seconds)', () => {
+  withRepo(({ dir, B }) => {
+    const shas = [B];
+    for (let i = 0; i < 40; i++) shas.push(commit(dir, `src/f${i}.cs`, `// ${i}\n`, `n${i}`));
+    const { changedFiles } = require(SCRIPT);
+    const started = Date.now();
+    const files = changedFiles(dir, { commitShas: shas.slice().reverse() });
+    const ms = Date.now() - started;
+    assert.ok(files.includes('src/Data/Migrations/001_Init.cs') && files.includes('src/f39.cs'), JSON.stringify(files));
+    assert.ok(ms < 3000, `took ${ms}ms`);
+  });
+});
+
+test('a valid-JSON handoff of the wrong shape (null) prints a line and keeps reversibility', () => {
+  withRepo(({ dir }) => {
+    write(dir, '.envoy/review/handoff-to-finalize.json', 'null');
+    const r = run(dir, ['--pr-body', dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(/handoff/i.test(sectionText(r.stdout, 'Review evidence')), r.stdout);
+    assert.ok(/^one-way: /m.test(sectionText(r.stdout, 'Reversibility')), r.stdout);
+  });
+});
+
 section('hotfix: --verification instead of a handoff');
 
 test('the verification file content is the evidence; reversibility still computed', () => {
