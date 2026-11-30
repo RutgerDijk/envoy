@@ -15,6 +15,7 @@ description: Use when starting any new feature, significant change, or when you 
 - [ ] Phase 3: Presenting the Design
 - [ ] Phase 3.5: Scope Confirmation (BLOCKING) — on approval, write `.envoy/brainstorm/issue-plan-approved.json`
 - [ ] Phase 4: Create GitHub Issue and Task Handoff (existing-issue mode: edit #<n> instead)
+- [ ] Phase 4 builder check (`steps/builder-check.md`) — after the payload draft, before the issue create/edit; at most two runs
 - [ ] Phase 5: Final Handoff — clear `.envoy/brainstorm/`, then hand off to pickup
 
 ## Overview
@@ -136,7 +137,20 @@ cat > /tmp/envoy-tasks-payload.json <<'TASKS_EOF'
   ]
 }
 TASKS_EOF
+```
 
+**Builder check (step 1b).** After the payload is drafted and before the
+issue is created (step 2), run the builder check in
+`steps/builder-check.md`: a fresh agent reads the payload as its implementer and returns open questions,
+untestable behaviour lines, and proposed `constraints` / `reviewFocus`. Put
+each question to the user through AskUserQuestion, one question per call;
+update the payload; run the check again if needed — at most two runs in
+total. Paths
+for the check:
+- payload file: `/tmp/envoy-tasks-payload.json`
+- schema path: `${CLAUDE_SKILL_DIR}/../../lib/schemas/tasks.json`
+
+```bash
 # 2. Create the issue with Overview/Architecture/Acceptance — NOT the task list yet.
 ISSUE_URL=$(gh issue create --title "<Feature Name>" --body "$(cat <<'EOF'
 ## Overview
@@ -183,6 +197,8 @@ $TASKS_MD"
 
 Same payload and `write-tasks.js` call as above, with `ISSUE_NUMBER` set to the
 issue from preflight. Skip step 2/2b (preflight already wrote session.json).
+Run the builder check (`steps/builder-check.md`, step 1b above) on the drafted
+payload before the issue edit below.
 The original issue text stays at the top; the design and rendered tasks are
 appended below it. Use `--body-file`, never an inline `--body`.
 
