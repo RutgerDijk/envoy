@@ -1393,6 +1393,98 @@ test('brainstorm builder check second run: payload rewritten before each run, ru
   assert.ok(/after the last run/i.test(t), 'one summary/gate after the last run');
 });
 
+// ---------------------------------------------------------------------------
+// Brainstorm asks through the question tool, widens before it narrows, keeps
+// its payload in the repo, and sizes tasks by context (#100 task-19).
+
+const BS_PAYLOAD_PATH = '.envoy/brainstorm/tasks-payload.json';
+
+for (const [label, headingRe] of [
+  ['Phase 1', /^### Phase 1: Understanding the Idea.*$/m],
+  ['Phase 3', /^### Phase 3: Presenting the Design.*$/m],
+  ['Phase 3.5', /^### Phase 3\.5: Scope Confirmation.*$/m],
+]) {
+  test(`brainstorm ${label} asks through AskUserQuestion, one question per call, recommended option first`, () => {
+    const sec = bsSection(headingRe, /^### /m);
+    assert.ok(sec, `SKILL.md must carry the ${label} heading`);
+    const flat = sec.replace(/\s+/g, ' ');
+    assert.ok(/AskUserQuestion/.test(flat), `${label} names the AskUserQuestion tool`);
+    assert.ok(/one question per call/i.test(flat), `${label} says one question per call`);
+    assert.ok(/recommended option first/i.test(flat), `${label} says recommended option first`);
+  });
+}
+
+test('brainstorm Phase 2 lists every approach, the simplest and doing nothing, then narrows to one with the reason', () => {
+  const sec = bsSection(/^### Phase 2: Exploring Approaches.*$/m, /^### /m).replace(/\s+/g, ' ');
+  assert.ok(sec, 'SKILL.md must carry ### Phase 2: Exploring Approaches');
+  assert.ok(/list every approach/i.test(sec), 'first list every approach');
+  assert.ok(/simplest/i.test(sec), 'the list includes the simplest approach');
+  assert.ok(/doing nothing/i.test(sec), 'the list includes doing nothing');
+  assert.ok(/narrow[^.]*to one/i.test(sec) && /reason/i.test(sec), 'then narrow to one and give the reason');
+  assert.ok(/never present the first idea as the only one/i.test(sec), 'never present the first idea as the only one');
+});
+
+test('no /tmp/envoy-tasks-payload path remains in skills, docs or README.md', () => {
+  const files = [...listMarkdown(path.join(REPO_ROOT, 'skills')), ...listMarkdown(path.join(REPO_ROOT, 'docs')),
+    path.join(REPO_ROOT, 'README.md')];
+  const hits = files.filter((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('/tmp/envoy-tasks-payload'))
+    .map((f) => path.relative(REPO_ROOT, f));
+  assert.deepStrictEqual(hits, [], `files still naming /tmp/envoy-tasks-payload: ${hits.join(', ')}`);
+});
+
+test('brainstorm writes the payload to .envoy/brainstorm/tasks-payload.json and both write-tasks calls read it', () => {
+  const s = read(BS_SKILL_REL);
+  const p4 = bsSection(/^### Phase 4: Create GitHub Issue and Task Handoff.*$/m, /^### /m);
+  const ex = bsSection(/^### Phase 4 — existing-issue mode.*$/m, /^### /m);
+  assert.ok(p4.includes(`cat > ${BS_PAYLOAD_PATH} <<`), 'the heredoc writes the payload into the repo');
+  const mk = p4.indexOf('mkdir -p .envoy/brainstorm');
+  assert.ok(mk >= 0 && mk < p4.indexOf(`cat > ${BS_PAYLOAD_PATH}`), 'mkdir -p .envoy/brainstorm comes before the heredoc');
+  const call = `write-tasks.js" "$ISSUE_NUMBER" ${BS_PAYLOAD_PATH}`;
+  assert.ok(p4.includes(call), 'new-issue mode calls write-tasks.js with the repo payload path');
+  assert.ok(ex.includes(call), 'existing-issue mode calls write-tasks.js with the repo payload path');
+  assert.ok(p4.includes(`write-tasks.js" --check ${BS_PAYLOAD_PATH}`), 'the --check call reads the repo payload path');
+  assert.ok(s.includes(`- payload file: \`${BS_PAYLOAD_PATH}\``), 'the builder-check payload file line names the repo path');
+});
+
+test('brainstorm Phase 4 example shows constraints, reviewFocus, dependsOn and a top-level outOfScope with item and reason', () => {
+  const p4 = bsSection(/^### Phase 4: Create GitHub Issue and Task Handoff.*$/m, /^### /m);
+  const m = p4.match(/<<'TASKS_EOF'\n([\s\S]*?)\nTASKS_EOF/);
+  assert.ok(m, 'Phase 4 carries the TASKS_EOF heredoc');
+  const example = JSON.parse(m[1]);
+  assert.ok(Array.isArray(example.constraints) && example.constraints.length, 'top-level constraints');
+  assert.ok(Array.isArray(example.outOfScope) && example.outOfScope.length, 'top-level outOfScope list');
+  for (const o of example.outOfScope) {
+    assert.ok(typeof o.item === 'string' && typeof o.reason === 'string', 'each outOfScope entry has item and reason');
+  }
+  assert.ok(example.tasks.some((t) => Array.isArray(t.reviewFocus) && t.reviewFocus.length <= 5), 'a task shows reviewFocus');
+  assert.ok(example.tasks.some((t) => Array.isArray(t.dependsOn)), 'a task shows dependsOn');
+  const { validate } = require(path.join(REPO_ROOT, 'lib', 'validate-schema.js'));
+  const r = validate('tasks', example);
+  assert.ok(r.valid, `the example validates against lib/schemas/tasks.json: ${r.errors.join('; ')}`);
+});
+
+test('task granularity is sized by one context window, not by minutes', () => {
+  const t = read('contexts/discipline-task-granularity.md');
+  assert.ok(!/2[-–]5 min/.test(t), 'no 2–5 min measure');
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/one implementer/i.test(flat) && /one context window/i.test(flat), 'one implementer, one context window');
+  assert.ok(/test commit/i.test(flat) && /implementation commit/i.test(flat), 'with its test commit and its implementation commit');
+  assert.ok(/split/i.test(flat), 'a bigger task is split');
+  assert.ok(/Exact file paths/.test(t) && /One clear objective/.test(t), 'keeps the file-path and one-objective bullets');
+});
+
+test('pickup SKILL.md and the copilot brainstorm prompt carry no 2–5 min measure', () => {
+  for (const rel of ['skills/pickup/SKILL.md', 'adapters/copilot/templates/prompts/brainstorm.prompt.md']) {
+    assert.ok(!/2[-–]5 min/.test(read(rel)), `${rel} still names a 2–5 min measure`);
+  }
+});
+
+test('brainstorm builder check second run: the rewrite before a run carries answers and untestable-line edits only', () => {
+  const t = readIfExists(BS_BUILDER_REL).replace(/\s+/g, ' ');
+  assert.ok(/answers and (the )?untestable-line edits only/i.test(t), 'the rewrite before a run carries the answers and untestable-line edits only');
+  assert.ok(/constraints and reviewFocus wait for the gate/i.test(t), 'constraints and reviewFocus wait for the gate');
+});
+
 
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
