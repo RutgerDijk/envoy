@@ -52,7 +52,7 @@ const SAFE = {
   push: 'use `git push --force-with-lease` so a remote update you have not seen is not overwritten',
   branch: 'use `git branch -d <branch>` (deletes only once merged)',
   stash: 'run `git stash list`, find the entry by its message and confirm it with the user; the confirmed drop (`git stash drop stash@{n}`) needs ENVOY_OVERRIDE=1',
-  worktree: 'list uncommitted work first (`git -C <path> status --porcelain`), ask, then `git worktree remove <path>`',
+  worktree: 'list uncommitted and ignored files first with the plugin\'s `lib/worktree-state.js changes <path>` (what /envoy:cleanup runs), ask, then `git worktree remove <path>`',
 };
 
 function overrideValueOn(v) {

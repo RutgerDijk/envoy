@@ -63,7 +63,7 @@ Envoy includes 24 skills organized by purpose.
 - `review`, `pickup`, `finalize`, `cleanup`, `fix-ci`, `coderabbit-pr-review`, `wiki-sync`, `verification`, `test-driven-development`, `systematic-debugging`, `receiving-code-review`, `brainstorm`
 
 **Flexible skills** (adapt principles to context):
-- `using-envoy`, `envoy-authoring`, `requesting-code-review`, and the other skills not listed as rigid
+- `using-envoy`, `envoy-authoring`, `requesting-code-review`, `babysit`, `prs`, `hotfix`, `start`, `doctor`, `visual-review`, `using-git-worktrees`, `docstrings`, `costs`
 
 ## Skill Anatomy
 
