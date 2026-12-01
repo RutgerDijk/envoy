@@ -357,6 +357,8 @@ A change to a path that matches one of these globs makes review preflight set `s
 - `**/authentication/**`
 - `**/authorization/**`
 - `**/permissions/**`
+- `**/*.routes.js`
+- `**/*.routes.ts`
 - `**/upload*/**`
 - `**/*upload*`
 - `hooks/**`
