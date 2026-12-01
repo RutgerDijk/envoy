@@ -313,6 +313,16 @@ test('every Step 3-10 block that runs git or gh in the main repo sets MAIN_REPO 
   assert.ok(checked >= 10, `expected at least 10 main-repo blocks, got ${checked}`);
 });
 
+test('Step 5 reads the wiki diff from the worktree (git -C "$WORKTREE_PATH"), never from the current directory', () => {
+  const step5 = md.slice(md.indexOf('### Step 5'), md.indexOf('### Step 6'));
+  const blocks = fencedBlocks(step5);
+  assert.strictEqual(blocks.length, 1, `expected one Step 5 block, got ${blocks.length}`);
+  const code = blocks[0].split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  assert.ok(/^WORKTREE_PATH="<[^>]+>"$/m.test(code) && code.includes(': "${WORKTREE_PATH:?'), `Step 5 must set and guard WORKTREE_PATH:\n${code}`);
+  assert.ok(/git -C "\$WORKTREE_PATH" diff --name-only main\.\.\.HEAD -- docs\/wiki/.test(code), `Step 5 diff must be pinned to the worktree:\n${code}`);
+  assert.ok(!/(^|[\s(|;])git diff/m.test(code), `Step 5 must not run a bare git diff:\n${code}`);
+});
+
 test('the Step 1 note says each block cds to the main repo, not that a Step 2 cd carries over', () => {
   const step1 = md.slice(md.indexOf('### Step 1'), md.indexOf('### Step 2'));
   assert.ok(!/From Step 2 on the session is in the main repo/.test(step1), step1);
