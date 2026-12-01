@@ -142,6 +142,7 @@ file: stop and surface the error.
   `--ready` again. Never recompute while a wave is still running.
 - A `blocked` task stays listed until the Blocker Protocol settles it; do
   not dispatch it again on its own.
+- If `--ready` lists only `blocked` tasks, nothing can move: stop and ask the user.
 
 For each task in a round:
 

@@ -108,7 +108,7 @@ gh api graphql -f query='
             id
             isResolved
             comments(first: 1) {
-              nodes { databaseId path line author { login } body }
+              nodes { databaseId path line author { login __typename } body }
             }
           }
         }
@@ -119,6 +119,7 @@ gh api graphql -f query='
         | select(.isResolved == false)
         | {threadId: .id, commentId: .comments.nodes[0].databaseId,
            author: .comments.nodes[0].author.login,
+           authorType: .comments.nodes[0].author.__typename,
            path: .comments.nodes[0].path, line: .comments.nodes[0].line,
            body: .comments.nodes[0].body}'
 ```
@@ -132,7 +133,7 @@ findings with evidence, and the user waived others. When a bot raises one of
 them again, the recorded reason is the answer.
 
 Run the check for every unresolved thread whose first comment is from a bot
-reviewer (CodeRabbit or Copilot), from the worktree root:
+reviewer (CodeRabbit or Copilot; `authorType` is `Bot`), from the worktree root:
 
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
@@ -178,9 +179,9 @@ jq -n --arg body "Checked during the Envoy review: $REASON" '{body: $body}' \
 
 `<comment-id>` is the thread's `commentId` from the listing, and
 `<thread-node-id>` for the resolve mutation is its `threadId`. Threads from a
-human reviewer skip this check.
+human reviewer skip this check and stay out of this list.
 
-Then gather every review thread still unresolved after the check (from 3a) and
+Then gather every bot thread still unresolved after the check and
 every CI failure diagnosis (from 3b) into ONE combined fix list for this cycle —
 regardless of whether a given CI failure is related to a CodeRabbit finding.
 They share the same commit either way.
