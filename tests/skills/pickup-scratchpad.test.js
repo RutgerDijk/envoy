@@ -136,6 +136,26 @@ for (const strategy of ['sequential', 'batch', null]) {
   });
 }
 
+test('the ### Scratchpad init command is an absolute preflight path, not an unsubstituted ${CLAUDE_SKILL_DIR}', () => {
+  const r = run(setup('parallel', DISJOINT));
+  const sec = scratchpadSection(r.out);
+  assert.ok(sec, r.out);
+  assert.ok(!/\$\{?CLAUDE_(SKILL_DIR|PLUGIN_ROOT)/.test(sec), `preflight output is not substituted:\n${sec}`);
+  assert.ok(sec.includes(`node "${PREFLIGHT}" --init-scratchpad`), `expected node "${PREFLIGHT}" --init-scratchpad:\n${sec}`);
+});
+
+test('no rigid preflight.js prints ${CLAUDE_SKILL_DIR} or $CLAUDE_PLUGIN_ROOT', () => {
+  const bad = [];
+  for (const skill of fs.readdirSync(path.join(REPO_ROOT, 'skills'))) {
+    const f = path.join(REPO_ROOT, 'skills', skill, 'preflight.js');
+    if (!fs.existsSync(f)) continue;
+    fs.readFileSync(f, 'utf8').split('\n').forEach((l, i) => {
+      if (/\$\{CLAUDE_SKILL_DIR\}|\$\{?CLAUDE_PLUGIN_ROOT/.test(l)) bad.push(`skills/${skill}/preflight.js:${i + 1}`);
+    });
+  }
+  assert.deepStrictEqual(bad, []);
+});
+
 test('single task: no ### Scratchpad section', () => {
   const dir = setup('parallel', [task('task-1', ['lib/a.js'])]);
   const r = run(dir);

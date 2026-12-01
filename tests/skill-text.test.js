@@ -1972,7 +1972,8 @@ test('every step or layer code block that uses $ENVOY_ROOT sets it, guards it wi
       const lines = m[1].split('\n').map((l) => l.trim());
       const s = lines.findIndex((l) => l === `ENVOY_ROOT="${PLUGIN_ROOT_PLACEHOLDER}"`);
       const g = lines.findIndex((l) => l.startsWith(': "${ENVOY_ROOT:?'));
-      const c = lines.findIndex((l) => l.startsWith(`case "$ENVOY_ROOT" in '<'*)`) && /exit 1/.test(l));
+      // Rejects an unfilled placeholder, a copied ${...} and an expanded /../.. alike.
+      const c = lines.findIndex((l) => l.startsWith(`case "$ENVOY_ROOT" in '<'*|*'$'*|/..*)`) && /exit 1/.test(l));
       const use = lines.findIndex((l, i) => i !== s && i !== g && i !== c && /\$\{?ENVOY_ROOT\b/.test(l));
       if (use < 0) continue;
       blocks++;
@@ -1980,7 +1981,35 @@ test('every step or layer code block that uses $ENVOY_ROOT sets it, guards it wi
     }
   }
   assert.ok(blocks > 0, 'expected at least one block that uses $ENVOY_ROOT');
-  assert.deepStrictEqual(bad, [], 'each block must set ENVOY_ROOT, guard it with :? and run the \'<\'* check before its first use');
+  assert.deepStrictEqual(bad, [], 'each block must set ENVOY_ROOT, guard it with :? and run the \'<\'*|*\'$\'*|/..* check before its first use');
+});
+
+test('the ENVOY_ROOT guard rejects a placeholder, a copied ${...} and /../.., and accepts an absolute path', () => {
+  const block = read('skills/review/layers/visual.md').match(/```bash\n([\s\S]*?)```/)[1];
+  const guardLines = block.split('\n').map((l) => l.trim()).filter((l) => /^ENVOY_ROOT=|^: "\$\{ENVOY_ROOT:\?|^case "\$ENVOY_ROOT"/.test(l));
+  assert.strictEqual(guardLines.length, 3, block);
+  const runWith = (value) => spawnSync('bash', ['-c', [`ENVOY_ROOT='${value}'`, ...guardLines.slice(1), 'echo ok'].join('\n')], { encoding: 'utf8' });
+  for (const bad of ['<plugin root from SKILL.md>', '${CLAUDE_SKILL_DIR}/../..', '/../..', '']) {
+    const r = runWith(bad);
+    assert.notStrictEqual(r.status, 0, `guard must reject ${JSON.stringify(bad)}`);
+    assert.ok(!/ok/.test(r.stdout), r.stdout);
+  }
+  const good = runWith(REPO_ROOT);
+  assert.strictEqual(good.status, 0, good.stderr);
+  assert.strictEqual(good.stdout.trim(), 'ok');
+});
+
+test('docs/wiki and README never show $CLAUDE_PLUGIN_ROOT or process.env.CLAUDE_PLUGIN_ROOT for skill snippets', () => {
+  const files = [path.join(REPO_ROOT, 'README.md'), ...listMarkdown(path.join(REPO_ROOT, 'docs', 'wiki'))].filter((f) => fs.existsSync(f));
+  const bad = [];
+  for (const f of files) {
+    fs.readFileSync(f, 'utf8').split('\n').forEach((l, i) => {
+      if (/\$\{?CLAUDE_PLUGIN_ROOT|process\.env\.CLAUDE_PLUGIN_ROOT/.test(l)) bad.push(`${path.relative(REPO_ROOT, f)}:${i + 1}`);
+    });
+  }
+  assert.deepStrictEqual(bad, [], 'the Bash tool does not set CLAUDE_PLUGIN_ROOT; docs describe the SKILL.md Plugin root line and ENVOY_ROOT');
+  const ce = read('docs/wiki/Context-Efficiency.md');
+  assert.ok(ce.includes('**Plugin root:**') && ce.includes('ENVOY_ROOT'), 'Context-Efficiency.md names the Plugin root line and ENVOY_ROOT');
 });
 
 test('each SKILL.md whose steps or layers need the plugin root carries the Plugin root line', () => {
