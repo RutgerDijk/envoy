@@ -213,7 +213,8 @@ function printScratchpad(tasks) {
   try {
     const { sp, pad } = buildScratchpad(list);
     const conflicts = sp.getConflicts(pad);
-    say('Needed only if Step 12 chooses parallel: Step 13 then creates .envoy-scratchpad.json first (`node ${CLAUDE_SKILL_DIR}/preflight.js --init-scratchpad [--exclude <batched ids>]`), one agent per parallel task scoped to its files.');
+    // Claude Code does not substitute variables in preflight output: print the absolute path.
+    say(`Needed only if Step 12 chooses parallel: Step 13 then creates .envoy-scratchpad.json first (\`node "${path.join(__dirname, 'preflight.js')}" --init-scratchpad [--exclude <batched ids>]\`), one agent per parallel task scoped to its files.`);
     if (conflicts.length === 0) {
       say('No file overlaps between tasks — all can run in parallel.');
     } else {
