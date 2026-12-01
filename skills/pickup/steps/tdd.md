@@ -76,11 +76,16 @@ files overlap (same file, or a directory scope containing it; paths are
 normalized and compared case-insensitively). If you choose parallel, the
 tasks in that conflict list MUST fall back to batch: run them one after
 another, never concurrently, and pass their ids to `--exclude` in Step 13
-so they are not registered as active parallel agents. Those batched tasks
-run after the parallel wave completes, one after another —
-never alongside the parallel group. Only tasks absent from the conflict
-list run in parallel. The list is computed whatever
+so they are not registered as active parallel agents. Only tasks absent
+from the conflict list run in parallel. The list is computed whatever
 `tasks.strategy` says — the strategy is chosen here, not in the tasks file.
+
+**Dependencies gate every wave.** A parallel wave or a batch may contain
+only ready tasks: tasks whose `dependsOn` are all done (Step 13 prints them
+with `--ready`). In each round, the ready batched tasks run
+after the parallel wave completes, one after another — never alongside the parallel
+group. A task whose dependency is in the batch or excluded waits until that
+dependency is done, even when its own files are disjoint.
 
 Choose a strategy — sequential, batch, or parallel — and state rationale before proceeding.
 
@@ -106,15 +111,39 @@ registered agent per parallel task, id = task id, scoped to that task's
 `files`, and posts a `conflict` for every remaining overlap (reported by
 `getConflicts`). Each parallel implementer's prompt then carries its
 `formatBriefing` output and the post/done commands (see `prompts.md`).
-The excluded (batched) tasks run after the parallel wave completes, one
-after another, never alongside the parallel group.
+The excluded (batched) tasks of each round run after the parallel wave
+completes, one after another, never alongside the parallel group.
 Under strategy sequential or batch, create no scratchpad — do not run the
 init command. An unrecognized argument exits 2 without touching session
 state.
 
-For each task, in the `dependsOn` order preflight printed (preflight
-orders the list with `orderByDependencies`; a cycle or unknown id is
-fatal there):
+**Dispatch only ready tasks, in rounds.** Preflight orders the list with
+`orderByDependencies` (a cycle or unknown id is fatal there), but that order
+does not survive parallel or batch scheduling. Before each round, print the
+ready set from the worktree root:
+
+```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
+node "$ENVOY_ROOT/skills/pickup/preflight.js" --ready
+```
+
+It prints one task id per line: the tasks not `done` in session state whose
+`dependsOn` are all `done`. It prints nothing when all tasks are done — go
+to the handoff. It only reads; exit 1 means an unreadable session or tasks
+file: stop and surface the error.
+
+- A round dispatches only ready tasks. Under parallel, the ready tasks that
+  are not batched form one parallel wave, then the ready batched tasks run
+  one after another. Under sequential or batch, run the ready tasks one
+  after another.
+- After each wave, mark its tasks `done` (item 8), then recompute: run
+  `--ready` again. Never recompute while a wave is still running.
+- A `blocked` task stays listed until the Blocker Protocol settles it; do
+  not dispatch it again on its own.
+
+For each task in a round:
 
 1. Announce: `Task N: <name> (N/Total)`
 2. Dispatch implementer agent (see `prompts.md`). Build its payload with
@@ -186,7 +215,8 @@ fatal there):
    diff. A finding it confirms fixed is closed; one it reports again
    stays open for the next round.
 7. Commit.
-8. Update session state and progress: `[===-------] N/Total tasks complete`
+8. Mark the task `done` in session state (`session-state.js task <id> done`,
+   as in Step 9 — `--ready` reads it) and update progress: `[===-------] N/Total tasks complete`
 
 This collapses the critical path from five serial agent turns
 (implementer → spec-review → fix → quality-review → fix) to roughly

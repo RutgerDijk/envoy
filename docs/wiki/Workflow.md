@@ -37,6 +37,7 @@ Use `--design-only` to stop after the design doc (no plan).
 
 Execution:
 - Tasks run in `dependsOn` order. A dependency cycle or an unknown id is fatal in preflight.
+- A parallel wave or a batch holds only ready tasks: tasks whose `dependsOn` are all done, printed by `preflight.js --ready`. Pickup recomputes the ready set after each wave, so a task that depends on a batched task waits for it.
 - One task is what one implementer finishes in one context window.
 - Every Agent dispatch names its model: the implementer runs with `model: "opus"`, the spec-compliance and code-quality reviewers with `model: "sonnet"` (both in one message).
 - The issue-wide `constraints` and the task's `reviewFocus` reach the implementer and both reviewers.

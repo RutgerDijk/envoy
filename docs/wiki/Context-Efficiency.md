@@ -80,7 +80,7 @@ scratchpad.save(pad);
 const conflicts = scratchpad.getConflicts(pad);
 ```
 
-**Wiring:** `skills/pickup/preflight.js` prints a `### Scratchpad` section listing tasks whose file scopes overlap, and exposes `--init-scratchpad [--exclude ids]`, `--scratchpad-briefing <id>`, `--scratchpad-post <id> <category> <msg> [files]` and `--scratchpad-done <id>`. Pickup uses them only when Step 12 chooses the parallel strategy.
+**Wiring:** `skills/pickup/preflight.js` prints a `### Scratchpad` section listing tasks whose file scopes overlap, and exposes `--init-scratchpad [--exclude ids]`, `--scratchpad-briefing <id>`, `--scratchpad-post <id> <category> <msg> [files]` and `--scratchpad-done <id>`. Pickup uses them only when Step 12 chooses the parallel strategy. Under every strategy, `--ready` prints the task ids whose `dependsOn` are all done; Step 13 dispatches only those and recomputes after each wave.
 
 ## LITM-Aware Prompts
 

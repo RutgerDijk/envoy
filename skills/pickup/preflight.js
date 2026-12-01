@@ -26,7 +26,7 @@ const { appendEvent } = require(path.join(REPO_ROOT, 'lib', 'ledger'));
 const { resolveTestCommands } = require(path.join(REPO_ROOT, 'lib', 'test-commands'));
 const { load: loadSession, save: saveSession, reconcileTasks, describeReconcile } = require(path.join(REPO_ROOT, 'lib', 'session-state'));
 const { detectStacksCached } = require(path.join(REPO_ROOT, 'lib', 'stack-loader'));
-const { orderByDependencies } = require(path.join(REPO_ROOT, 'lib', 'task-payload'));
+const { orderByDependencies, readyTasks } = require(path.join(REPO_ROOT, 'lib', 'task-payload'));
 
 // Best-effort fetch of an issue body via gh. Returns the body string, or null
 // when gh is unavailable or the call fails — callers must tolerate null.
@@ -361,12 +361,33 @@ function scratchpadDone(agentId) {
   return 0;
 }
 
+// `--ready` — Step 13 before each wave: print the ids of the tasks whose
+// dependsOn are all done (lib/task-payload.js readyTasks), one per line, in
+// dependency order. Done ids come from .envoy/pickup/session.json (status
+// "done"); a missing session means nothing is done. Read-only. Empty output
+// means every task is done — in a validated, acyclic plan some unfinished task
+// is always ready. Exit 1 on an unreadable session or tasks file.
+function printReady() {
+  let tasks;
+  let session;
+  try {
+    tasks = loadTasksOrThrow();
+    session = loadSession(CWD);
+  } catch (err) {
+    process.stderr.write(`Ready set not computed: ${err && err.message ? err.message : 'unknown error'}.\n`);
+    return 1;
+  }
+  const doneIds = (session.tasks || []).filter((t) => t.status === 'done').map((t) => t.id);
+  for (const t of readyTasks(tasks.tasks || [], doneIds)) say(t.id);
+  return 0;
+}
+
 // CLI dispatch. The briefing run forwards "$ARGUMENTS" quoted, so no tokens
 // or a leading positional (`2497`, `#2497`) goes to main(). Any unrecognized
 // `--` flag exits 2 — a typo must never fall through to main(), which would
 // reset session.json mid-Step 13.
 function usageError(msg) {
-  process.stderr.write(`${msg}\nUsage: preflight.js [--init-scratchpad [--exclude <id,...>] | --scratchpad-briefing <task-id> | --scratchpad-post <task-id> <category> <message> [files...] | --scratchpad-done <task-id>]\n`);
+  process.stderr.write(`${msg}\nUsage: preflight.js [--ready | --init-scratchpad [--exclude <id,...>] | --scratchpad-briefing <task-id> | --scratchpad-post <task-id> <category> <message> [files...] | --scratchpad-done <task-id>]\n`);
   return 2;
 }
 
@@ -375,6 +396,9 @@ function cli(argv) {
   if (tokens.length === 0 || !tokens[0].startsWith('--')) { main(); return 0; }
   const [mode, ...rest] = argv;
   switch (mode) {
+    case '--ready':
+      if (rest.length !== 0) return usageError('Unknown argument: --ready takes no arguments');
+      return printReady();
     case '--init-scratchpad': {
       let exclude = [];
       for (let i = 0; i < rest.length; i++) {
