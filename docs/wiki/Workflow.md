@@ -105,7 +105,7 @@ Uses the **completion signal protocol** — a settled review (not rate-limited A
 
 After the PR is merged:
 - Lists uncommitted and ignored files in the worktree (`lib/worktree-state.js changes`) and removes it without `--force` when the list is empty; otherwise it shows the list and asks before a forced removal
-- Deletes the feature branch (`git branch -d`; a forced delete only when GitHub reports the PR merged)
+- Deletes the feature branch (`git branch -d`; a forced delete only when GitHub reports the PR merged and the local tip is the merged head commit)
 
 Use `--all` to clean up all merged worktrees at once.
 

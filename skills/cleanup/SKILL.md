@@ -155,14 +155,17 @@ ENVOY_OVERRIDE=1 git worktree remove --force "$WORKTREE_PATH"
 git branch -d "$BRANCH"
 ```
 
-**If `git branch -d` fails** (a squash or rebase merge leaves the branch "not fully merged" to git), check whether GitHub merged its PR:
+**If `git branch -d` fails** (a squash or rebase merge leaves the branch "not fully merged" to git), check whether GitHub merged its PR, and which commit it merged:
 ```bash
-gh pr view "$BRANCH" --json state -q .state
+gh pr view "$BRANCH" --json state,headRefOid -q '.state + " " + .headRefOid'
+git rev-parse "refs/heads/$BRANCH"
 ```
-- **`MERGED`:** the work is on main, so force the delete. The git guard blocks a forced branch delete; the inline override is used only because GitHub reports the PR merged, and its override record is the audit line:
+`MERGED` describes the PR, not the local branch: commits added after the merge are not on main.
+- **`MERGED` and the local tip equals `headRefOid`:** the work is on main, so force the delete. The git guard blocks a forced branch delete; the inline override is used only because GitHub reports this exact commit merged, and its override record is the audit line:
 ```bash
 ENVOY_OVERRIDE=1 git branch -D "$BRANCH"
 ```
+- **`MERGED` but the local tip differs from `headRefOid`** (commits added after the merge), **or either command fails:** **STOP.** Do not delete the branch. Report the commits that are not in the PR (`git log --oneline <headRefOid>..refs/heads/$BRANCH`) and ask the user through `AskUserQuestion`.
 - **Any other output** (`OPEN`, `CLOSED`, no PR, an error): **STOP.** Do not delete the branch. Ask the user through `AskUserQuestion` what to do, and report the `git branch -d` error.
 
 **Remote branch (if not auto-deleted by GitHub):**
