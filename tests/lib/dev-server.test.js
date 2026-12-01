@@ -369,6 +369,35 @@ test('CLI: any other usage exits 2', () => {
   assert.strictEqual(res.status, 2);
 });
 
+// visual-review starts the server itself, so it asks for the framework
+// default even when nothing answers there yet (#100 review-fix).
+test('resolveUrl: allowUnprobedDefault returns the Vite or Next default port that does not answer', () => {
+  const vite = makeTmpDir();
+  writeJson(vite, 'package.json', { scripts: { dev: 'vite' } });
+  assert.strictEqual(resolveUrl(vite, { probe: () => false, ports: [1111], allowUnprobedDefault: true }), 'http://localhost:5173');
+  const next = makeTmpDir();
+  writeJson(next, 'package.json', { scripts: { dev: 'next dev' } });
+  assert.strictEqual(resolveUrl(next, { probe: () => false, ports: [1111], allowUnprobedDefault: true }), 'http://localhost:3000');
+  const plain = makeTmpDir();
+  assert.strictEqual(resolveUrl(plain, { probe: () => false, ports: [1111], allowUnprobedDefault: true }), null,
+    'no framework default, no answering port: still null');
+});
+
+test('CLI: `url --allow-default` prints the Vite default port with no server running', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, 'package.json', { scripts: { dev: 'vite' } });
+  const res = spawnSync(process.execPath, [path.join(LIB, 'dev-server.js'), 'url', '--allow-default'], { cwd: dir, encoding: 'utf8' });
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.strictEqual(res.stdout.trim(), 'http://localhost:5173');
+});
+
+for (const extra of [['url', '--bogus'], ['url', '--allow-default', 'x'], ['--allow-default'], ['url', 'url']]) {
+  test(`CLI: ${JSON.stringify(extra)} exits 2`, () => {
+    const res = spawnSync(process.execPath, [path.join(LIB, 'dev-server.js'), ...extra], { cwd: makeTmpDir(), encoding: 'utf8' });
+    assert.strictEqual(res.status, 2, res.stdout);
+  });
+}
+
 // ---------------------------------------------------------------------------
 // waitForReady — integration-style, real scratch HTTP server
 // ---------------------------------------------------------------------------

@@ -1794,6 +1794,25 @@ for (const rel of [VR_REL, VR_LAYER_REL, VERIFY_REL]) {
   });
 }
 
+// visual-review starts the dev server itself, so its Step 1 asks for the
+// framework default port too; the health checks keep the probed url (#100 review-fix).
+test('visual-review Step 1 gets the start URL with `dev-server.js url --allow-default`', () => {
+  const t = read(VR_REL);
+  const step1 = t.slice(t.indexOf('### Step 1'), t.indexOf('### Step 2'));
+  assert.ok(/dev-server\.js"? url --allow-default\b/.test(step1), 'Step 1 runs `dev-server.js url --allow-default`');
+  assert.ok(!/\(Next: 3000\)/.test(t), 'the old "(Next: 3000)" wording is gone');
+  assert.ok(/default/i.test(step1) && /3000/.test(step1), 'Step 1 says a framework default port is returned unprobed');
+});
+
+for (const rel of [VR_LAYER_REL, VERIFY_REL]) {
+  test(`${rel} keeps the probed url (no --allow-default) and says null means no server answers`, () => {
+    const t = read(rel);
+    assert.ok(!/--allow-default|allowUnprobedDefault/.test(t), 'health check stays on the probed url');
+    const flat = t.replace(/\s+/g, ' ');
+    assert.ok(/null[^.]*no server answers|no server answers[^.]*null/i.test(flat), 'says null means no server answers');
+  });
+}
+
 test('verification allowed-tools pins AskUserQuestion', () => {
   const lines = frontmatterLines(read(VERIFY_REL));
   assert.ok(lines.some((l) => /^\s*-\s*AskUserQuestion\s*$/.test(l)), 'allowed-tools lists AskUserQuestion');
