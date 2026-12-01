@@ -26,6 +26,17 @@
  * `git checkout -- src/f -f` is allowed; whole-tree pathspecs (`git checkout
  * -- .`) are still checked on the full word list.
  *
+ * Abbreviated long options: git accepts any unique prefix of a long option
+ * (`--har` for --hard). A guarded long option (--hard, --force, --delete,
+ * --discard-changes, restore's --worktree) also matches when the word before
+ * `=` is a prefix of it of at least `--` plus 3 characters. A prefix shared
+ * with another option (`--forc` for push --force / --force-with-lease, or
+ * switch --force / --force-create) is ambiguous and git refuses it, so it is
+ * blocked too. `--force-` and longer never match --force, so
+ * --force-with-lease, --force-if-includes and their prefixes are allowed.
+ * restore's --staged (an exemption) matches only when spelled out. Shorter
+ * prefixes (`--ha`, `--fo`) are not matched (a known false negative).
+ *
  * Parsing is shared with config-protection.js (tokenize / parsePrefix): a
  * chain (`&&`, `;`, `||`, `|`, newline, subshell) is split into segments and
  * each is judged on its own. Quoted text is one word, so `echo "git reset
@@ -88,7 +99,30 @@ function hasShort(args, letter) {
   return args.some((a) => isShortCluster(a) && a.includes(letter));
 }
 
+// Shortest abbreviation of a guarded long option that is matched: `--` + 3.
+const MIN_ABBREV = 5;
+
+/**
+ * True when `arg` names the long option `name`: the part before `=` equals
+ * it, or is an abbreviation of it (a prefix of at least MIN_ABBREV chars).
+ * Git accepts any unique prefix. A prefix that also starts another option
+ * (`--forc` for push --force / --force-with-lease) is ambiguous and git
+ * refuses it, so matching it blocks nothing that would run. `--force-` and
+ * longer are not prefixes of `--force`, so --force-with-lease,
+ * --force-if-includes, --force-create and their prefixes never match.
+ */
+function longMatches(arg, name) {
+  const n = arg.split('=')[0];
+  if (n === name) return true;
+  return n.length >= MIN_ABBREV && n.startsWith('--') && name.startsWith(n);
+}
+
 function hasLong(args, ...names) {
+  return args.some((a) => names.some((n) => longMatches(a, n)));
+}
+
+/** Exact match only: for an option that exempts a command (fails closed). */
+function hasLongExact(args, ...names) {
   return args.some((a) => names.includes(a));
 }
 
@@ -162,7 +196,8 @@ function classify(sub, rawArgs) {
       return hasWholeTree(args) ? 'checkout' : null;
     case 'restore': {
       if (!hasWholeTree(args)) return null;
-      const staged = hasLong(flags, '--staged') || hasShort(flags, 'S');
+      // --staged exempts the command, so only its exact spelling counts.
+      const staged = hasLongExact(flags, '--staged') || hasShort(flags, 'S');
       const worktree = hasLong(flags, '--worktree') || hasShort(flags, 'W');
       return staged && !worktree ? null : 'restore';
     }
