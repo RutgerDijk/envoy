@@ -13,7 +13,7 @@ const path = require('path');
 
 const fs = require('fs');
 
-const { buildSiblingIndex, buildTaskSlice, orderByDependencies } = require(
+const { buildSiblingIndex, buildTaskSlice, orderByDependencies, readyTasks } = require(
   path.join(__dirname, '..', '..', 'lib', 'task-payload.js')
 );
 
@@ -217,6 +217,64 @@ test('throws on a self-dependency and names the id', () => {
     assert.ok(err.message.includes('a -> a'), err.message);
     return true;
   });
+});
+
+section('readyTasks');
+
+const rIds = (list) => list.map(t => t.id);
+
+test('readyTasks is exported as a function', () => {
+  assert.strictEqual(typeof readyTasks, 'function');
+});
+
+test('a disjoint task that depends on a batched task is not ready until that task is done', () => {
+  // A overlaps C, so A and C go to the batch; B is disjoint but dependsOn A.
+  const list = [{ id: 'A' }, { id: 'B', dependsOn: ['A'] }, { id: 'C' }];
+  assert.deepStrictEqual(rIds(readyTasks(list, [])), ['A', 'C']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['C'])), ['A']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['A', 'C'])), ['B']);
+});
+
+test('a chain releases one task at a time', () => {
+  const list = [{ id: 'a' }, { id: 'b', dependsOn: ['a'] }, { id: 'c', dependsOn: ['b'] }];
+  assert.deepStrictEqual(rIds(readyTasks(list, [])), ['a']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['a'])), ['b']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['a', 'b'])), ['c']);
+});
+
+test('a diamond waits for both branches before the join', () => {
+  const list = [
+    { id: 'top' },
+    { id: 'left', dependsOn: ['top'] },
+    { id: 'right', dependsOn: ['top'] },
+    { id: 'join', dependsOn: ['left', 'right'] },
+  ];
+  assert.deepStrictEqual(rIds(readyTasks(list, ['top'])), ['left', 'right']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['top', 'left'])), ['right']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['top', 'left', 'right'])), ['join']);
+});
+
+test('all done returns an empty list', () => {
+  const list = [{ id: 'a' }, { id: 'b', dependsOn: ['a'] }];
+  assert.deepStrictEqual(readyTasks(list, ['a', 'b']), []);
+});
+
+test('keeps the input order, accepts a Set, and does not mutate the input', () => {
+  const list = [{ id: 'z' }, { id: 'm' }, { id: 'a', dependsOn: ['z'] }];
+  const before = JSON.stringify(list);
+  assert.deepStrictEqual(rIds(readyTasks(list, new Set(['z']))), ['m', 'a']);
+  assert.strictEqual(JSON.stringify(list), before);
+});
+
+test('an unknown dependency is never ready, even when a stale done id names it', () => {
+  const list = [{ id: 'a', dependsOn: ['ghost'] }, { id: 'b' }];
+  assert.deepStrictEqual(rIds(readyTasks(list, [])), ['b']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['ghost'])), ['b']);
+});
+
+test('tolerates a missing task list or done list', () => {
+  assert.deepStrictEqual(readyTasks(undefined, []), []);
+  assert.deepStrictEqual(rIds(readyTasks([{ id: 'a' }], undefined)), ['a']);
 });
 
 section('pickup prompts pass constraints and reviewFocus');

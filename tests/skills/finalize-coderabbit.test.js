@@ -178,5 +178,115 @@ test('coderabbit.md says old unresolved threads wait for a review of the new hea
   assert.ok(/head commit/i.test(md) && /earlier review/i.test(md), 'explain that leftover threads do not settle the wait');
 });
 
+section('finalize Step 3 checks each review thread against the Envoy review findings (#100 copilot-review)');
+
+const CR_SKILL = fs.readFileSync(path.join(REPO_ROOT, 'skills', 'coderabbit-pr-review', 'SKILL.md'), 'utf8');
+
+function stepSlice(text, n) {
+  const start = text.search(new RegExp(`^### Step ${n}:`, 'm'));
+  if (start < 0) return '';
+  const rest = text.slice(start + 1);
+  const end = rest.search(/^### Step \d+:/m);
+  return end >= 0 ? text.slice(start, start + 1 + end) : text.slice(start);
+}
+
+const step3 = stepSlice(md, 3);
+const step5 = stepSlice(md, 5);
+const step7 = stepSlice(md, 7);
+const MATCH_CMD = 'node "$ENVOY_ROOT/lib/review-findings.js" match . "<path>" <line>';
+
+function crMatchSection() {
+  const start = CR_SKILL.search(/^#### Check each comment against the Envoy review findings/m);
+  const end = CR_SKILL.search(/^### Step 4\b/m);
+  return start >= 0 && end > start ? CR_SKILL.slice(start, end) : '';
+}
+
+function finalizeMatchSection() {
+  const start = step3.search(/^#### Check each review thread against the Envoy review findings/m);
+  if (start < 0) return '';
+  const rest = step3.slice(start + 1);
+  const end = rest.search(/^(#### |\*\*3|### )/m);
+  return end >= 0 ? step3.slice(start, start + 1 + end) : step3.slice(start);
+}
+
+test('Step 3 lists every unresolved review thread with the ids, path and line the check needs', () => {
+  assert.ok(/reviewThreads/.test(step3) && /isResolved/.test(step3), 'Step 3 enumerates unresolved threads via GraphQL reviewThreads');
+  for (const f of ['databaseId', 'path', 'line', 'login']) assert.ok(step3.includes(f), `the listing returns ${f}`);
+});
+
+test('Step 3 runs review-findings.js match through $ENVOY_ROOT before a thread enters the fix list', () => {
+  const m = step3.indexOf(MATCH_CMD);
+  assert.ok(m >= 0, `Step 3 must run ${MATCH_CMD}`);
+  const add = step3.search(/into ONE combined fix list/);
+  assert.ok(add >= 0 && m < add, 'the match check sits before the combine sentence');
+  assert.ok(/\.envoy\/review\/findings\.json/.test(step3), 'guarded by .envoy/review/findings.json');
+});
+
+test('the match command block carries the ENVOY_ROOT guard', () => {
+  const blocks = step3.match(/```bash\n[\s\S]*?```/g) || [];
+  const blk = blocks.find((b) => b.includes(MATCH_CMD));
+  assert.ok(blk, 'a bash block runs the match command');
+  assert.ok(blk.includes('ENVOY_ROOT="<plugin root from SKILL.md>"'), 'sets ENVOY_ROOT');
+  assert.ok(blk.includes(': "${ENVOY_ROOT:?'), 'guards with :?');
+  assert.ok(blk.includes(`case "$ENVOY_ROOT" in '<'*|*'$'*|/..*)`), 'rejects the placeholder');
+});
+
+test('the check covers threads from any bot, CodeRabbit or Copilot', () => {
+  const t = finalizeMatchSection();
+  assert.ok(t, 'the finalize match subsection must exist in Step 3');
+  assert.ok(/CodeRabbit/.test(t) && /Copilot/.test(t), 'names CodeRabbit and Copilot');
+});
+
+test('a same-defect hit is replied to, resolved and kept out of the fix list', () => {
+  const t = finalizeMatchSection();
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/Checked during the Envoy review: /.test(t), 'reply prefix');
+  assert.ok(/same defect/i.test(flat), 'same defect named');
+  assert.ok(/resolve/i.test(flat), 'resolves the thread');
+  assert.ok(/out of the fix list/i.test(flat), 'kept out of the fix list');
+  assert.ok(/jq -n --arg body/.test(t) && /--input -/.test(t), 'body through jq --arg and --input -');
+  assert.ok(/<<'EOF'/.test(t), 'reason through a quoted heredoc');
+  assert.ok(!/--field body="[^"\n]*Checked during the Envoy review/.test(t), 'never a double-quoted --field body');
+});
+
+test('a different defect, unsure, or a non-zero exit puts the thread into the fix list', () => {
+  const flat = finalizeMatchSection().replace(/\s+/g, ' ');
+  assert.ok(/different defect/i.test(flat) && /unsure/i.test(flat), 'different defect / unsure');
+  assert.ok(/non-zero exit/i.test(flat), 'non-zero exit');
+  assert.ok(/into the fix list/i.test(flat), 'goes into the fix list');
+  assert.ok(/no line/i.test(flat), 'a thread with no line gets no match and goes to the fix list');
+});
+
+test('matched threads are not handled twice: Step 5 leaves them out of FINDINGS_JSON, Step 7 does not reply or resolve them again', () => {
+  const f5 = step5.replace(/\s+/g, ' ');
+  const f7 = step7.replace(/\s+/g, ' ');
+  assert.ok(/FINDINGS_JSON/.test(f5) && /Envoy review/i.test(f5) && /not in/i.test(f5), 'Step 5 excludes matched threads from FINDINGS_JSON');
+  assert.ok(/Envoy review/i.test(f7) && /(do not|never) (reply|resolve)[^.]*again/i.test(f7), 'Step 7 skips matched threads');
+});
+
+test('an empty fix list after the check skips Steps 4–7 and goes to Step 8', () => {
+  const flat = step3.replace(/\s+/g, ' ');
+  assert.ok(/fix list is empty/i.test(flat) && /Step 8/.test(flat) && /Steps 4–7/.test(flat), 'empty list → Step 8');
+});
+
+test('the finalize and coderabbit-pr-review match rules stay identical (pinned sentences)', () => {
+  const cr = crMatchSection().replace(/\s+/g, ' ');
+  const fz = finalizeMatchSection().replace(/\s+/g, ' ');
+  const shared = [
+    'The command prints the rejected or waived finding on the same file within 5 lines as JSON, or nothing.',
+    'It prints nothing (exit 0) when the file is missing or the comment has no line.',
+    'A nearby line is not proof that it is the same defect.',
+    "use the finding's `reason` (rejected) or `waiverReason` (waived).",
+    'Never treat stderr output as a hit.',
+    'The reason is free text. Never put it inside a double-quoted shell string.',
+    'jq -n --arg body "Checked during the Envoy review: $REASON" \'{body: $body}\'',
+  ];
+  for (const line of shared) {
+    assert.ok(cr.includes(line), `coderabbit-pr-review lost: ${line}`);
+    assert.ok(fz.includes(line), `finalize lost: ${line}`);
+  }
+  assert.ok(/coderabbit-pr-review/.test(fz), 'finalize names the coderabbit-pr-review section it mirrors');
+});
+
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed > 0 ? 1 : 0);
