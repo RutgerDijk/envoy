@@ -67,9 +67,9 @@ test("loadStackSection(name, 'Sensitive Paths') returns the section body only", 
   assert.ok(!s.includes('example.com'), `section must stop at the next ## heading\n${s}`);
 });
 
-test('sensitivePathGlobs merges, strips backticks and dedupes', () => {
+test('sensitivePathGlobs merges, strips backticks, dedupes and skips a bullet with no backticked glob', () => {
   const globs = stackLoader.sensitivePathGlobs(['alpha', 'beta'], fixtureDir);
-  assert.deepStrictEqual(globs, ['**/auth/**', '**/*.env', '**/Controllers/**', 'scripts/**']);
+  assert.deepStrictEqual(globs, ['**/auth/**', '**/Controllers/**', 'scripts/**']);
 });
 
 test('sensitivePathGlobs returns no globs for a stack without the section, and no throw', () => {
@@ -226,6 +226,37 @@ test('upload handling is covered once, by security.md', () => {
   for (const f of ['src/Services/UploadService.cs', 'src/components/FileUpload.tsx']) {
     assert.strictEqual(stackLoader.matchesSensitivePath(f, sec), true, `${f} must be sensitive under security`);
   }
+});
+
+// A bullet with no backticked glob is skipped; profileGlobWarnings names
+// each one so a profile author can fix it (#100 review-fix).
+test('profileGlobWarnings names each bullet with no backticked glob in Sensitive Paths and One-Way Changes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-warn-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'alpha.md'), [
+      '# Alpha', '', '## Best Practices', '', '- plain bullet, not a glob section', '',
+      '## Sensitive Paths', '', 'Prose is not a bullet.', '', '- `**/auth/**`', '- **/*.env', '',
+      '## One-Way Changes', '', '- `**/Migrations/**` — migration', '- Migrations folder — no ticks', '',
+      '## Resources', '', '- https://example.com', '',
+    ].join('\n'));
+    fs.writeFileSync(path.join(dir, 'beta.md'), '# Beta\n\n## Sensitive Paths\n\n- `scripts/**`\n');
+    fs.writeFileSync(path.join(dir, 'notes.txt'), '## Sensitive Paths\n\n- bare\n');
+    assert.deepStrictEqual(stackLoader.profileGlobWarnings(dir), [
+      'alpha: Sensitive Paths: bullet has no backticked glob: **/*.env',
+      'alpha: One-Way Changes: bullet has no backticked glob: Migrations folder — no ticks',
+    ]);
+    assert.deepStrictEqual(stackLoader.oneWayRules(['alpha'], dir).map(r => r.glob), ['**/Migrations/**']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('profileGlobWarnings is empty for every real stacks/ profile', () => {
+  assert.deepStrictEqual(stackLoader.profileGlobWarnings(STACKS_DIR), []);
+});
+
+test('profileGlobWarnings on a missing directory returns an empty list, no throw', () => {
+  assert.deepStrictEqual(stackLoader.profileGlobWarnings(path.join(os.tmpdir(), 'no-such-stacks-dir-xyz')), []);
 });
 
 try { fs.rmSync(fixtureDir, { recursive: true, force: true }); } catch (_) {}
