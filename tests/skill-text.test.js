@@ -1927,6 +1927,34 @@ test('visual-review SKILL.md stays below 20000 bytes', () => {
   assert.ok(size < 20000, `SKILL.md is ${size} bytes`);
 });
 
+const ROOT_FOR_COPILOT = path.join(__dirname, '..');
+
+// --- PR #103 Copilot review ---------------------------------------------------
+
+test('steps/ and layers/ files never use ${CLAUDE_SKILL_DIR} outside the plugin-root fallback', () => {
+  const bad = [];
+  for (const skill of fs.readdirSync(path.join(ROOT_FOR_COPILOT, 'skills'))) {
+    for (const sub of ['steps', 'layers']) {
+      const dir = path.join(ROOT_FOR_COPILOT, 'skills', skill, sub);
+      if (!fs.existsSync(dir)) continue;
+      for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.md'))) {
+        fs.readFileSync(path.join(dir, f), 'utf8').split('\n').forEach((l, i) => {
+          const stripped = l.split('${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}').join('');
+          if (stripped.includes('${CLAUDE_SKILL_DIR}')) bad.push(`skills/${skill}/${sub}/${f}:${i + 1}`);
+        });
+      }
+    }
+  }
+  assert.deepStrictEqual(bad, [], 'step and layer files get no ${CLAUDE_SKILL_DIR} substitution');
+});
+
+test('the always-loaded security profile flags JS and TS route files', () => {
+  const sec = fs.readFileSync(path.join(ROOT_FOR_COPILOT, 'stacks', 'security.md'), 'utf8');
+  const body = sec.split('## Sensitive Paths')[1].split(/\n## /)[0];
+  assert.ok(body.includes('- `**/*.routes.js`'), 'security.md must list **/*.routes.js');
+  assert.ok(body.includes('- `**/*.routes.ts`'), 'security.md must list **/*.routes.ts');
+});
+
 
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 

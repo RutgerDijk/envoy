@@ -72,7 +72,8 @@ test('loadStackSection: every section reads the same from a CRLF copy (line ends
       const want = loadStackSection(s, section, STACKS_DIR);
       const got = loadStackSection(s, section, crlfDir);
       if (want !== null) found++;
-      assert.strictEqual(got === null ? null : got.replace(/\r\n/g, '\n'), want, `${s}: ${section}`);
+      const lf = (v) => (v === null ? null : v.replace(/\r\n/g, '\n'));
+      assert.strictEqual(lf(got), lf(want), `${s}: ${section}`);
     }
   }
   assert.ok(found > 0);
