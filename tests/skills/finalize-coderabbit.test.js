@@ -270,6 +270,15 @@ test('an empty fix list after the check skips Steps 4–7 and goes to Step 8', (
   assert.ok(/fix list is empty/i.test(flat) && /Step 8/.test(flat) && /Steps 4–7/.test(flat), 'empty list → Step 8');
 });
 
+test('the listing marks bot authors by __typename, and only bot threads enter the combined fix list', () => {
+  assert.ok(/author \{ login __typename \}/.test(step3), 'the listing returns author __typename');
+  const flat = step3.replace(/\s+/g, ' ');
+  const combine = flat.slice(flat.search(/into ONE combined fix list/) - 200, flat.search(/into ONE combined fix list/));
+  assert.ok(/bot thread/i.test(combine), 'the combine sentence gathers bot threads only');
+  assert.ok(!/\(from 3a\)/.test(combine), 'the threads come from the 3c listing, not 3a');
+  assert.ok(/human reviewer[^.]*(stay|stays|kept) out of (this|the fix) list/i.test(flat), 'human threads stay out of the fix list');
+});
+
 test('the finalize and coderabbit-pr-review match rules stay identical (pinned sentences)', () => {
   const cr = crMatchSection().replace(/\s+/g, ' ');
   const fz = finalizeMatchSection().replace(/\s+/g, ' ');
@@ -281,6 +290,10 @@ test('the finalize and coderabbit-pr-review match rules stay identical (pinned s
     'Never treat stderr output as a hit.',
     'The reason is free text. Never put it inside a double-quoted shell string.',
     'jq -n --arg body "Checked during the Envoy review: $REASON" \'{body: $body}\'',
+    '**Hit (exit 0, JSON on stdout):**',
+    '**Same defect:**',
+    '**Different defect, or unsure:** treat it as no match.',
+    '**Non-zero exit** (corrupt or invalid findings file): treat it as no match.',
   ];
   for (const line of shared) {
     assert.ok(cr.includes(line), `coderabbit-pr-review lost: ${line}`);

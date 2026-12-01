@@ -612,6 +612,7 @@ test('tdd.md dispatches only ready tasks: --ready in the guarded ENVOY_ROOT form
     'a task whose dependency is batched or excluded waits until that dependency is done');
   assert.ok(!/For each task, in the `dependsOn` order preflight printed/.test(s13raw), 'no plain topological for-each');
   assert.ok(/prints nothing/i.test(s13) && /all tasks (are )?done/i.test(s13), 'empty output means all tasks are done');
+  assert.ok(/only `?blocked`? tasks[^.]*stop[^.]*ask the user/i.test(s13), 'a ready set of only blocked tasks stops and asks the user');
 });
 
 // ---------------------------------------------------------------------------
