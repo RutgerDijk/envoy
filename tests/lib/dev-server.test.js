@@ -197,24 +197,61 @@ test('resolveUrl: vite server.port skips a nested hmr.port and a proxy block bef
   assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:4400');
 });
 
-test('resolveUrl: a vite dev script without a port means Vite default 5173', () => {
+// A framework default port (Vite 5173, Next 3000) is a guess, so it is
+// probed like a common port; an explicit script/vite port is not (#100 review-fix).
+function probeOnly(...answering) {
+  const asked = [];
+  const probe = (u) => { asked.push(u); return answering.includes(u); };
+  return { probe, asked };
+}
+
+test('resolveUrl: a vite dev script without a port means Vite default 5173 when it answers', () => {
   const dir = makeTmpDir();
   writeJson(dir, 'package.json', { scripts: { dev: 'vite' } });
-  assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:5173');
+  const p = probeOnly('http://localhost:5173');
+  assert.strictEqual(resolveUrl(dir, { probe: p.probe, ports: [1111] }), 'http://localhost:5173');
+  assert.deepStrictEqual(p.asked, ['http://localhost:5173']);
 });
 
-test('resolveUrl: a vite.config without server.port means Vite default 5173', () => {
+test('resolveUrl: a vite.config without server.port means Vite default 5173 when it answers', () => {
   const dir = makeTmpDir();
   writeJson(dir, 'package.json', { scripts: { dev: 'run-p dev:*' } });
   fs.writeFileSync(path.join(dir, 'vite.config.ts'), 'export default { plugins: [] };\n');
-  assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:5173');
+  assert.strictEqual(resolveUrl(dir, probeOnly('http://localhost:5173')), 'http://localhost:5173');
 });
 
-test('resolveUrl: a next dev script without a port flag means Next default 3000', () => {
+test('resolveUrl: a next dev script without a port flag means Next default 3000 when it answers', () => {
   const dir = makeTmpDir();
   writeJson(dir, 'package.json', { scripts: { dev: 'next dev' } });
   fs.writeFileSync(path.join(dir, 'next.config.js'), 'module.exports = {};\n');
-  assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:3000');
+  assert.strictEqual(resolveUrl(dir, probeOnly('http://localhost:3000')), 'http://localhost:3000');
+});
+
+test('resolveUrl: a Vite default port that does not answer falls through to the common ports', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, 'package.json', { scripts: { dev: 'vite' } });
+  const p = probeOnly('http://localhost:2222');
+  assert.strictEqual(resolveUrl(dir, { probe: p.probe, ports: [5173, 1111, 2222] }), 'http://localhost:2222');
+  assert.deepStrictEqual(p.asked, ['http://localhost:5173', 'http://localhost:1111', 'http://localhost:2222'],
+    'the failed default is not probed a second time');
+});
+
+test('resolveUrl: a Next default port that does not answer, and no common port answering, gives null', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, 'package.json', { scripts: { dev: 'next dev' } });
+  assert.strictEqual(resolveUrl(dir, { probe: () => false, ports: [1111] }), null);
+});
+
+test('resolveUrl: an explicit script port or vite server.port is returned without a probe', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, 'package.json', { scripts: { dev: 'vite --port 3001' } });
+  const p = probeOnly();
+  assert.strictEqual(resolveUrl(dir, p), 'http://localhost:3001');
+  const dir2 = makeTmpDir();
+  writeJson(dir2, 'package.json', { scripts: { dev: 'vite' } });
+  fs.writeFileSync(path.join(dir2, 'vite.config.js'), 'export default { server: { port: 4401 } };\n');
+  assert.strictEqual(resolveUrl(dir2, p), 'http://localhost:4401');
+  assert.deepStrictEqual(p.asked, []);
 });
 
 test('resolveUrl: searches the override cwd subdirectory (monorepo)', () => {
@@ -222,6 +259,43 @@ test('resolveUrl: searches the override cwd subdirectory (monorepo)', () => {
   writeJson(dir, '.envoy/visual.json', { command: 'npm run dev', cwd: 'frontend' });
   writeJson(dir, 'frontend/package.json', { scripts: { dev: 'vite --port 5555' } });
   assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:5555');
+});
+
+// An override cwd outside the repo root is ignored, with no throw (#100 review-fix).
+for (const outside of ['../outside', '/']) {
+  test(`resolveUrl: an override cwd ${JSON.stringify(outside)} outside the repo root is ignored`, () => {
+    const parent = makeTmpDir();
+    const dir = path.join(parent, 'repo');
+    writeJson(parent, 'outside/package.json', { scripts: { dev: 'vite --port 6001' } });
+    writeJson(dir, '.envoy/visual.json', { command: 'npm run dev', cwd: outside });
+    writeJson(dir, 'package.json', { scripts: { dev: 'vite --port 6002' } });
+    assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:6002');
+  });
+
+  test(`detectStartCommand: an override cwd ${JSON.stringify(outside)} outside the repo root falls back to the root`, () => {
+    const parent = makeTmpDir();
+    const dir = path.join(parent, 'repo');
+    fs.mkdirSync(path.join(parent, 'outside'), { recursive: true });
+    writeJson(dir, '.envoy/visual.json', { command: 'npm run dev', cwd: outside });
+    assert.deepStrictEqual(detectStartCommand(dir), { command: 'npm run dev', cwd: dir, url: null });
+  });
+}
+
+test('resolveUrl: an override cwd that is a symlink to outside the repo root is ignored', () => {
+  const parent = makeTmpDir();
+  const dir = path.join(parent, 'repo');
+  writeJson(parent, 'outside/package.json', { scripts: { dev: 'vite --port 6003' } });
+  writeJson(dir, 'package.json', { scripts: { dev: 'vite --port 6004' } });
+  fs.symlinkSync(path.join(parent, 'outside'), path.join(dir, 'link'));
+  writeJson(dir, '.envoy/visual.json', { command: 'npm run dev', cwd: 'link' });
+  assert.strictEqual(resolveUrl(dir, NO_PROBE), 'http://localhost:6004');
+  assert.strictEqual(detectStartCommand(dir).cwd, dir);
+});
+
+test('resolveUrl: an override cwd inside the repo root that does not exist yet is kept', () => {
+  const dir = makeTmpDir();
+  writeJson(dir, '.envoy/visual.json', { command: 'npm run dev', cwd: 'apps/./web' });
+  assert.strictEqual(detectStartCommand(dir).cwd, path.join(dir, 'apps', 'web'));
 });
 
 for (const bad of ['-K/x', 'file:///etc/passwd', 'localhost:3000', 'javascript:alert(1)']) {
