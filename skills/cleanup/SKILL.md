@@ -63,12 +63,14 @@ echo "Worktree: $WORKTREE_PATH"
 echo "Main repo: $MAIN_REPO"
 ```
 
-Each Bash call starts a new shell, so these variables do not carry over. Steps 6–7 run after Step 2 moved to the main repo, where `pwd` and `git branch --show-current` give other values: each of their blocks sets the variables it uses from the values printed here, and guards them with `:?`.
+Each Bash call starts a new shell, so these variables do not carry over. From Step 2 on the session is in the main repo, where `pwd` and `git branch --show-current` give other values: every later block sets the variables it uses from the values printed here (and the PR and issue numbers from Step 8), and guards them with `:?`, so an unset value stops the block instead of running a command on the wrong path.
 
 ### Step 2: Switch to Main Repository
 
 ```bash
-cd "$MAIN_REPO"
+MAIN_REPO="<main repo printed by Step 1>"
+: "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+cd "$MAIN_REPO" || exit 1
 
 # Reset the terminal tab title so it doesn't keep showing a stale
 # `#N slug` for a worktree that's about to be removed. Guarded on
@@ -88,6 +90,9 @@ git pull origin main
 Read the finalize state (if present) to recover the branch / PR before the worktree is removed, then clear all ephemeral envoy state from the worktree:
 
 ```bash
+WORKTREE_PATH="<worktree path printed by Step 1>"
+: "${WORKTREE_PATH:?set WORKTREE_PATH to the path Step 1 printed}"
+
 # Recover branch + PR info from .envoy/finalize/state.json if available
 if [ -f "$WORKTREE_PATH/.envoy/finalize/state.json" ]; then
   FINALIZE_BRANCH=$(jq -r '.branch // empty' "$WORKTREE_PATH/.envoy/finalize/state.json")
@@ -201,39 +206,52 @@ git push origin --delete "$BRANCH"
 Remove the workflow label from the linked issue:
 
 ```bash
+BRANCH="<branch printed by Step 1>"
+: "${BRANCH:?set BRANCH to the branch Step 1 printed}"
+
 # Get the PR number for this branch
 PR_NUMBER=$(gh pr list --head "$BRANCH" --state merged --json number --jq '.[0].number')
+echo "PR: $PR_NUMBER"
 
 # Get the linked issue number from the PR body
 ISSUE_NUMBER=$(gh pr view "$PR_NUMBER" --json body --jq '.body' | grep -oE 'Closes #[0-9]+|Fixes #[0-9]+|Resolves #[0-9]+' | grep -oE '[0-9]+' | head -1)
+echo "Issue: ${ISSUE_NUMBER:-none}"
 
 if [ -n "$ISSUE_NUMBER" ]; then
   gh issue edit "$ISSUE_NUMBER" --remove-label "in progress" 2>/dev/null || true
+else
+  echo "⚠ No linked issue found in PR"
 fi
 ```
 
+If Step 8 printed `Issue: none`, skip Step 9 and the issue check in Step 10.
+
 ### Step 9: Close Linked Issue
 
-Close the GitHub issue linked to this PR:
+Close the GitHub issue linked to this PR (only when Step 8 printed an issue number):
 
 ```bash
-if [ -n "$ISSUE_NUMBER" ]; then
-  # Close the issue if not already closed
-  ISSUE_STATE=$(gh issue view "$ISSUE_NUMBER" --json state --jq '.state')
-  if [ "$ISSUE_STATE" != "CLOSED" ]; then
-    gh issue close "$ISSUE_NUMBER" --comment "Completed via PR #$PR_NUMBER"
-    echo "✓ Issue #$ISSUE_NUMBER closed"
-  else
-    echo "✓ Issue #$ISSUE_NUMBER already closed"
-  fi
+PR_NUMBER="<PR number printed by Step 8>"
+: "${PR_NUMBER:?set PR_NUMBER to the number Step 8 printed}"
+ISSUE_NUMBER="<issue number printed by Step 8>"
+: "${ISSUE_NUMBER:?set ISSUE_NUMBER to the number Step 8 printed}"
+
+# Close the issue if not already closed
+ISSUE_STATE=$(gh issue view "$ISSUE_NUMBER" --json state --jq '.state')
+if [ "$ISSUE_STATE" != "CLOSED" ]; then
+  gh issue close "$ISSUE_NUMBER" --comment "Completed via PR #$PR_NUMBER"
+  echo "✓ Issue #$ISSUE_NUMBER closed"
 else
-  echo "⚠ No linked issue found in PR"
+  echo "✓ Issue #$ISSUE_NUMBER already closed"
 fi
 ```
 
 ### Step 10: Verify Cleanup
 
 ```bash
+BRANCH="<branch printed by Step 1>"
+: "${BRANCH:?set BRANCH to the branch Step 1 printed}"
+
 # Worktree removed
 git worktree list
 
@@ -243,9 +261,13 @@ git branch -a | grep "$BRANCH"
 
 # Session state: the untracked-residue check already ran in Step 4, before
 # the worktree was removed (the directory no longer exists at this point, so
-# re-running git status against $WORKTREE_PATH here would just fail).
+# re-running git status against the worktree path here would just fail).
+```
 
-# Issue closed
+Issue closed (only when Step 8 printed an issue number):
+```bash
+ISSUE_NUMBER="<issue number printed by Step 8>"
+: "${ISSUE_NUMBER:?set ISSUE_NUMBER to the number Step 8 printed}"
 gh issue view "$ISSUE_NUMBER" --json state --jq '.state'
 # Should show: CLOSED
 ```
