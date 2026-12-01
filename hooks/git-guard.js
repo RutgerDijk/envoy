@@ -17,7 +17,11 @@
  *  - git worktree remove --force / -f
  *
  * Git global options before the subcommand (-C dir, -c k=v, --git-dir,
- * --work-tree, --namespace, --no-pager, ...) are skipped.
+ * --work-tree, --namespace, --no-pager, ...) are skipped. The value of a
+ * subcommand option that takes one as the next word (`checkout -b <name>`,
+ * `push -o <opt>`, `clean -e <pattern>`, ...; see SUB_ARG_OPTS) is skipped
+ * before flags are read, so `git checkout -b -f` (a branch named -f) is
+ * allowed. An attached value (`-bf`) still reads as a flag cluster.
  *
  * Parsing is shared with config-protection.js (tokenize / parsePrefix): a
  * chain (`&&`, `;`, `||`, `|`, newline, subshell) is split into segments and
@@ -42,6 +46,19 @@ const WHOLE_TREE = new Set(['.', './', './*', ':/', '*']);
 
 // Git global options that consume the next word when not written as --opt=val.
 const GIT_GLOBAL_ARG_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
+
+// Per guarded subcommand: options that consume the next word as their value
+// (from `git <sub> -h`). Options whose value is optional (branch --contains,
+// --merged) are left out, so a following -f still counts as a flag.
+const SUB_ARG_OPTS = {
+  checkout: new Set(['-b', '-B', '--orphan', '--conflict', '--pathspec-from-file', '-U', '--unified', '--inter-hunk-context']),
+  restore: new Set(['-s', '--source', '--conflict', '--pathspec-from-file', '-U', '--unified', '--inter-hunk-context']),
+  clean: new Set(['-e', '--exclude']),
+  push: new Set(['-o', '--push-option', '--repo', '--receive-pack', '--exec']),
+  branch: new Set(['-u', '--set-upstream-to', '--sort', '--format', '--points-at']),
+  stash: new Set(['-m', '--message', '--pathspec-from-file']),
+  worktree: new Set(),
+};
 
 const SAFE = {
   reset: 'save the work instead: `git stash push -u -m "<tag>"` (restore with `git stash apply <sha>`) or a WIP commit',
@@ -103,12 +120,28 @@ function positionals(args, argOpts = new Set()) {
   return out;
 }
 
+/** args without the values of argOpts options (before `--` only). */
+function dropOptionValues(args, argOpts) {
+  const out = [];
+  let afterDashDash = false;
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    out.push(a);
+    if (afterDashDash) continue;
+    if (a === '--') { afterDashDash = true; continue; }
+    if (argOpts.has(a)) k++;
+  }
+  return out;
+}
+
 function hasWholeTree(args) {
   return args.some((a) => WHOLE_TREE.has(a));
 }
 
 /** Rule name for a destructive git invocation, or null. */
-function classify(sub, args) {
+function classify(sub, rawArgs) {
+  const argOpts = SUB_ARG_OPTS[sub] || new Set();
+  const args = dropOptionValues(rawArgs, argOpts);
   switch (sub) {
     case 'reset':
       return hasLong(args, '--hard') ? 'reset' : null;
@@ -124,7 +157,7 @@ function classify(sub, args) {
     case 'clean': {
       const force = hasLong(args, '--force') || hasShort(args, 'f');
       if (!force) return null;
-      const paths = positionals(args, new Set(['-e', '--exclude']));
+      const paths = positionals(args);
       return paths.every((p) => WHOLE_TREE.has(p)) ? 'clean' : null;
     }
     case 'push':
@@ -136,7 +169,7 @@ function classify(sub, args) {
       return del && force ? 'branch' : null;
     }
     case 'stash': {
-      const action = positionals(args, new Set(['-m', '--message']))[0];
+      const action = positionals(args)[0];
       return action === 'drop' || action === 'clear' ? 'stash' : null;
     }
     case 'worktree': {
