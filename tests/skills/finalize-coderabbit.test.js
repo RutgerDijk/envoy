@@ -100,8 +100,8 @@ for (const [name, body] of [['coderabbit.md', md], ['ci.md', ciMd]]) {
   });
 
   test(`${name} waits via pr-poll.js with run_in_background: true`, () => {
-    assert.ok(body.includes('node ${CLAUDE_SKILL_DIR}/../../lib/pr-poll.js "$PR_NUMBER" --target'),
-      `${name} must call the poller via \${CLAUDE_SKILL_DIR}/../../lib/pr-poll.js`);
+    assert.ok(body.includes('node "$ENVOY_ROOT/lib/pr-poll.js" "$PR_NUMBER" --target'),
+      `${name} must call the poller via "$ENVOY_ROOT/lib/pr-poll.js"`);
     assert.ok(/run_in_background: true/.test(body), `${name} must run the poller with run_in_background: true`);
   });
 

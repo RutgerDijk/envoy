@@ -448,7 +448,7 @@ test('prompts.md: implementers post, re-read the briefing before committing, and
   assert.ok(PROMPTS.includes('--scratchpad-post'), 'post command');
   assert.ok(PROMPTS.includes('--scratchpad-done'), 'done command');
   assert.ok(/before (each )?commit/i.test(PROMPTS), 're-read before committing');
-  assert.ok(PROMPTS.includes('${CLAUDE_SKILL_DIR}/preflight.js --scratchpad-post'), 'via CLAUDE_SKILL_DIR');
+  assert.ok(PROMPTS.includes('<plugin root from SKILL.md>/skills/pickup/preflight.js" --scratchpad-post'), 'via the plugin root from SKILL.md');
   assert.ok(/fails[^.]*retry/i.test(PROMPTS), 'retry a failed post/done');
   assert.ok(/never skip/i.test(PROMPTS), 'never skip reporting');
 });

@@ -55,13 +55,13 @@ for (const rel of CALLERS) {
     check(`${rel} mentions ${needle}`, () => assert.ok(body.includes(needle)));
   }
   check(`${rel} uses plugin-root full-ci.js path`, () =>
-    assert.ok(body.includes('${CLAUDE_SKILL_DIR}/../../lib/full-ci.js')));
+    assert.ok(body.includes('${CLAUDE_SKILL_DIR}/../../lib/full-ci.js') || body.includes('"$ENVOY_ROOT/lib/full-ci.js"')));
   check(`${rel} states exit 3 is never a failure or escalation`, () =>
     assert.ok(/exit 3[^\n]*never a failure[^\n]*escalation/i.test(body) ||
               /3\)[^\n]*never a failure[^\n]*escalation/i.test(body)));
 }
 check(`${FILES[0]} mentions loop-safeguards.js cleanup full-ci-`, () =>
-  assert.ok(read(FILES[0]).includes('loop-safeguards.js cleanup full-ci-')));
+  assert.ok(/loop-safeguards\.js"? cleanup full-ci-/.test(read(FILES[0]))));
 check('finalize ci.md mentions fullSuiteSkipped', () => assert.ok(read(FILES[0]).includes('fullSuiteSkipped')));
 check('babysit mentions loop-safeguards.js cleanup full-ci-', () =>
   assert.ok(read(FILES[2]).includes('loop-safeguards.js cleanup full-ci-')));
@@ -139,7 +139,7 @@ check('fix-ci Step 8 state machine routes fullSuiteOwed to a report-only termina
 check('finalize ci.md calls full-ci.js only AFTER the FAILED computation (last step)', () => {
   const b = read(FILES[0]);
   const failedAt = b.indexOf('FAILED=$(');
-  const call = b.indexOf('lib/full-ci.js "$PR_NUMBER"');
+  const call = b.indexOf('lib/full-ci.js" "$PR_NUMBER"');
   assert.ok(failedAt >= 0 && call > failedAt);
   assert.ok(b.includes('fullSuiteOwed'));
 });
@@ -152,7 +152,7 @@ check('finalize checks fullSuiteSkipped in a bash block BEFORE computing FAILED'
   const skipped = b.indexOf('SUITE_NOT_RUN=$(');
   const failedAt = b.indexOf('FAILED=$(');
   assert.ok(skipped >= 0 && failedAt >= 0 && skipped < failedAt);
-  assert.ok(b.includes('PR_STATUS="node ${CLAUDE_SKILL_DIR}/../../lib/pr-status.js"'));
+  assert.ok(b.includes('PR_STATUS="node $ENVOY_ROOT/lib/pr-status.js"'));
 });
 check('babysit snapshot shape lists .ci.fullSuiteSkipped and .ci.fullSuiteOwed', () => {
   const b = read(FILES[2]);

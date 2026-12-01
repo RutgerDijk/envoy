@@ -188,12 +188,12 @@ const SKILL_DIR_REQUIRES = [
   ['skills/finalize/SKILL.md', 'pr-size-check.js', 2],
   ['skills/finalize/SKILL.md', 'main-drift.js', 1],
   ['skills/visual-review/SKILL.md', 'dev-server', 3],
-  ['skills/review/layers/visual.md', 'dev-server', 1],
+  ['skills/review/layers/visual.md', 'dev-server', 1, '\\$ENVOY_ROOT'],
 ];
-for (const [rel, mod, count] of SKILL_DIR_REQUIRES) {
-  test(`${rel} requires ${mod} through \${CLAUDE_SKILL_DIR}/../../lib (${count}x)`, () => {
+for (const [rel, mod, count, root = '\\$\\{CLAUDE_SKILL_DIR\\}/\\.\\./\\.\\.'] of SKILL_DIR_REQUIRES) {
+  test(`${rel} requires ${mod} through the plugin root /lib (${count}x)`, () => {
     const s = read(rel);
-    const re = new RegExp(`require\\(['"]\\$\\{CLAUDE_SKILL_DIR\\}/\\.\\./\\.\\./lib/${escapeRe(mod)}['"]\\)`, 'g');
+    const re = new RegExp(`require\\(['"]${root}/lib/${escapeRe(mod)}['"]\\)`, 'g');
     const found = (s.match(re) || []).length;
     assert.strictEqual(found, count, `expected ${count} require(s) of ${mod} via CLAUDE_SKILL_DIR, got ${found}`);
   });
@@ -1521,9 +1521,9 @@ test('brainstorm builder check second run: the rewrite before a run carries answ
 
 test('pickup worktree.md appends the out-of-scope list and commits it before task 1', () => {
   const t = read('skills/pickup/steps/worktree.md');
-  assert.ok(t.includes('node "${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}/lib/out-of-scope.js" append <N> .envoy-tasks/<N>.json'),
-    'runs the out-of-scope append CLI on the task file through the CLAUDE_PLUGIN_ROOT form verify.md and tdd.md use');
-  assert.ok(/cp [^\n]*\.envoy-tasks\/; \} && node "\$\{CLAUDE_PLUGIN_ROOT/.test(t), 'the copy and the node command are one && chain');
+  assert.ok(t.includes('node "$ENVOY_ROOT/lib/out-of-scope.js" append <N> .envoy-tasks/<N>.json'),
+    'runs the out-of-scope append CLI on the task file through $ENVOY_ROOT, as verify.md and tdd.md do');
+  assert.ok(/cp [^\n]*\.envoy-tasks\/; \} && node "\$ENVOY_ROOT\//.test(t), 'the copy and the node command are one && chain');
   assert.ok(/if the node command exits non-zero, stop and report; do not continue to task 1/i.test(t.replace(/\s+/g, ' ')),
     'says to stop and report when the node command fails');
   assert.ok(/docs: record what #<n> leaves out/i.test(t), 'commit message "docs: record what #<n> leaves out"');
@@ -1931,21 +1931,65 @@ const ROOT_FOR_COPILOT = path.join(__dirname, '..');
 
 // --- PR #103 Copilot review ---------------------------------------------------
 
-test('steps/ and layers/ files never use ${CLAUDE_SKILL_DIR} outside the plugin-root fallback', () => {
-  const bad = [];
+// Claude Code substitutes ${CLAUDE_SKILL_DIR} only in SKILL.md, and the Bash
+// tool gets neither CLAUDE_SKILL_DIR nor CLAUDE_PLUGIN_ROOT, so both forms
+// expand to /../.. in a step or layer file. SKILL.md renders the plugin root;
+// step and layer files carry it as ENVOY_ROOT (#100 copilot-review).
+const PLUGIN_ROOT_PLACEHOLDER = '<plugin root from SKILL.md>';
+const PLUGIN_ROOT_LINE = '**Plugin root:** `${CLAUDE_SKILL_DIR}/../..`';
+
+function stepAndLayerFiles() {
+  const out = [];
   for (const skill of fs.readdirSync(path.join(ROOT_FOR_COPILOT, 'skills'))) {
     for (const sub of ['steps', 'layers']) {
       const dir = path.join(ROOT_FOR_COPILOT, 'skills', skill, sub);
       if (!fs.existsSync(dir)) continue;
       for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.md'))) {
-        fs.readFileSync(path.join(dir, f), 'utf8').split('\n').forEach((l, i) => {
-          const stripped = l.split('${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}').join('');
-          if (stripped.includes('${CLAUDE_SKILL_DIR}')) bad.push(`skills/${skill}/${sub}/${f}:${i + 1}`);
-        });
+        out.push({ skill, rel: `skills/${skill}/${sub}/${f}`, text: fs.readFileSync(path.join(dir, f), 'utf8') });
       }
     }
   }
-  assert.deepStrictEqual(bad, [], 'step and layer files get no ${CLAUDE_SKILL_DIR} substitution');
+  return out;
+}
+
+test('steps/ and layers/ files never use ${CLAUDE_SKILL_DIR} or ${CLAUDE_PLUGIN_ROOT in any form', () => {
+  const bad = [];
+  for (const { rel, text } of stepAndLayerFiles()) {
+    text.split('\n').forEach((l, i) => {
+      if (l.includes('${CLAUDE_SKILL_DIR}') || l.includes('${CLAUDE_PLUGIN_ROOT')) bad.push(`${rel}:${i + 1}`);
+    });
+  }
+  assert.deepStrictEqual(bad, [], 'step and layer files get no substitution and the Bash tool sets neither variable');
+});
+
+test('every step or layer code block that uses $ENVOY_ROOT sets it, guards it with :? and rejects the placeholder first', () => {
+  const bad = [];
+  let blocks = 0;
+  for (const { rel, text } of stepAndLayerFiles()) {
+    const re = /```[^\n]*\n([\s\S]*?)```/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const lines = m[1].split('\n').map((l) => l.trim());
+      const s = lines.findIndex((l) => l === `ENVOY_ROOT="${PLUGIN_ROOT_PLACEHOLDER}"`);
+      const g = lines.findIndex((l) => l.startsWith(': "${ENVOY_ROOT:?'));
+      const c = lines.findIndex((l) => l.startsWith(`case "$ENVOY_ROOT" in '<'*)`) && /exit 1/.test(l));
+      const use = lines.findIndex((l, i) => i !== s && i !== g && i !== c && /\$\{?ENVOY_ROOT\b/.test(l));
+      if (use < 0) continue;
+      blocks++;
+      if (!(s >= 0 && s < g && g < c && c < use)) bad.push(`${rel}: block starting "${lines[0]}"`);
+    }
+  }
+  assert.ok(blocks > 0, 'expected at least one block that uses $ENVOY_ROOT');
+  assert.deepStrictEqual(bad, [], 'each block must set ENVOY_ROOT, guard it with :? and run the \'<\'* check before its first use');
+});
+
+test('each SKILL.md whose steps or layers need the plugin root carries the Plugin root line', () => {
+  const skills = new Set(stepAndLayerFiles()
+    .filter(({ text }) => text.includes(PLUGIN_ROOT_PLACEHOLDER))
+    .map(({ skill }) => skill));
+  assert.ok(skills.size > 0, 'expected step or layer files that reference the plugin root');
+  const missing = [...skills].filter((skill) => !read(`skills/${skill}/SKILL.md`).includes(PLUGIN_ROOT_LINE));
+  assert.deepStrictEqual(missing, [], `SKILL.md must carry ${PLUGIN_ROOT_LINE}`);
 });
 
 test('the always-loaded security profile flags JS and TS route files', () => {

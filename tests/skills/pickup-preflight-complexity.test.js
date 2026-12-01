@@ -421,7 +421,7 @@ test('prompts.md expresses the implementer prompt as buildAgentPrompt parameters
   const impl = implSection();
   assert.ok(impl.includes('buildAgentPrompt'), 'names buildAgentPrompt');
   assert.ok(impl.includes('checkBudget'), 'names checkBudget');
-  assert.ok(impl.includes('lib/context-budget.js build'), 'uses the build CLI');
+  assert.ok(/lib\/context-budget\.js"? build/.test(impl), 'uses the build CLI');
   for (const key of ['objectiveFile', 'constraintsFiles', 'constraintsFile', 'acceptanceFile', 'learningsFile', 'contextFile', 'referenceFile']) {
     assert.ok(new RegExp(`"${key}"`).test(impl), `params include "${key}"`);
   }
@@ -446,7 +446,7 @@ test('the test command lives in a never-trimmed section (constraints), not conte
 test('prompts.md gives one concrete, escape-free recipe', () => {
   const impl = implSection();
   assert.ok(impl.includes('D=$(mktemp -d)'), 'temp dir recipe');
-  assert.ok(impl.includes('${CLAUDE_SKILL_DIR}/../../contexts/discipline-tdd.md'), 'constraintsFiles via CLAUDE_SKILL_DIR');
+  assert.ok(impl.includes('$ENVOY_ROOT/contexts/discipline-tdd.md'), 'constraintsFiles via $ENVOY_ROOT');
   assert.ok(!impl.includes('<absolute path to the plugin>'), 'no vague plugin path placeholder');
   assert.ok(/worktree root/i.test(impl), 'CLI runs from the worktree root');
   assert.ok(impl.includes('rm -rf "$D"'), 'recipe cleans up its temp dir');
@@ -463,7 +463,7 @@ test('prompts.md: default dispatch pastes the CLI-printed prompt; pointer-only d
 
 test('tdd.md Step 13 item 2 points at the budgeted build', () => {
   const step13 = TDD.split('### Step 13')[1] || '';
-  assert.ok(step13.includes('buildAgentPrompt') && step13.includes('context-budget.js build'), step13.slice(0, 400));
+  assert.ok(step13.includes('buildAgentPrompt') && /context-budget\.js"? build/.test(step13), step13.slice(0, 400));
   assert.ok(step13.includes('### Complexity'), 'uses the preflight tier');
   assert.ok(step13.includes('===== PROMPT ====='), 'dispatches the printed prompt');
   assert.ok(!/pointing at that file/.test(step13), 'no pointer-only dispatch');
@@ -476,14 +476,13 @@ const { evaluateAgentGuard, findInvariantMatch, loadContract } = require(path.jo
 const CONTRACT = path.join(REPO_ROOT, 'skills', 'pickup', 'contract.json');
 
 // Build the implementer prompt exactly as prompts.md documents: its heredoc
-// params.json (with ${CLAUDE_SKILL_DIR} resolved to the real skill dir, so the
+// params.json (with $ENVOY_ROOT resolved to the real plugin root, so the
 // real contexts/discipline files are read) and the CLI's printed prompt.
 function buildDocumentedPrompt({ withLaws = true } = {}) {
   const impl = implSection();
   const m = impl.match(/<<JSON\n([\s\S]*?)\nJSON\n/);
   assert.ok(m, 'prompts.md recipe has a <<JSON heredoc');
-  const skillDir = path.join(REPO_ROOT, 'skills', 'pickup');
-  const params = JSON.parse(m[1].split('${CLAUDE_SKILL_DIR}').join(skillDir));
+  const params = JSON.parse(m[1].split('$ENVOY_ROOT').join(REPO_ROOT));
   if (!withLaws) delete params.constraintsFiles;
   const dir = makeTmpDir('pickup-dispatch-');
   const files = {
