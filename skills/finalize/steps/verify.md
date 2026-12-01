@@ -29,7 +29,7 @@ npm run lint
 # CI status (exclude pending/queued — only show actual failures)
 # `gh pr checks` has no `conclusion` field: use `bucket` (exit 8 = pending/failing; JSON is still printed)
 # Keep stdout whenever it is a valid JSON array regardless of exit code; missing/malformed output is unknown, not green.
-PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
 : "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 CHECKS=$(gh pr checks $PR_NUMBER --json name,state,bucket 2>/dev/null || true)
 if printf '%s' "$CHECKS" | jq -e 'type == "array"' >/dev/null 2>&1; then

@@ -41,7 +41,7 @@ ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
 case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 # Run with run_in_background: true. Claude is re-invoked when it exits.
-PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
 : "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 RETRIGGER_COUNT=$(jq -r '.retriggerCount // 0' .envoy/finalize/state.json 2>/dev/null || echo 0)
 node "$ENVOY_ROOT/lib/pr-poll.js" "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT"
@@ -61,7 +61,7 @@ code and the last line:
   - `settled: ended (...)`: CodeRabbit's run finished without success (for example CANCELLED) and left no unresolved threads. No findings to fix; say in the report that CodeRabbit did not complete a review.
   - `settled: retrigger`: the rate-limit reset has passed. Post the re-trigger, bump `retriggerCount`, then run the background wait above again (a fresh run resets the poll clock):
     ```bash
-    PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+    PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
     : "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
     gh pr comment "$PR_NUMBER" --body "@coderabbitai review"
     jq '.retriggerCount = ((.retriggerCount // 0) + 1)' .envoy/finalize/state.json > .envoy/finalize/state.json.tmp \
@@ -98,7 +98,7 @@ First list the unresolved review threads and check each bot thread against
 the Envoy review findings (below). Only then does a thread enter the list.
 
 ```bash
-PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
 : "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 gh api graphql -f query='
@@ -299,7 +299,7 @@ come from the Step 3c listing (`commentId`, `threadId`).
 # Reply with fix + the SAME commit hash from Step 5 for every thread addressed
 OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 COMMIT=$(git rev-parse --short HEAD)
-PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
 : "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 gh api repos/$OWNER/$REPO/pulls/$PR_NUMBER/comments/<id>/replies \
   --method POST \
@@ -322,7 +322,7 @@ For suggestions not applied:
 
 ```bash
 OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
-PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
 : "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 gh api repos/$OWNER/$REPO/pulls/$PR_NUMBER/comments/<id>/replies \
   --method POST \
@@ -357,7 +357,7 @@ ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
 case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 # Each step is a separate shell invocation — re-derive PR_NUMBER and PR_STATUS here.
-PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
 : "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 PR_STATUS="node $ENVOY_ROOT/lib/pr-status.js"
 # Probe is non-fatal: a pr-status failure must not abort the step under set -e/pipefail.
@@ -381,7 +381,7 @@ fi
 **CI — a fresh read is enough (synchronous, not async like CodeRabbit):**
 
 ```bash
-PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
 : "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 gh pr checks $PR_NUMBER --json name,state,bucket
 ```
