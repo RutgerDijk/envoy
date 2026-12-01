@@ -302,7 +302,7 @@ test('every bash block in finalize coderabbit.md and coderabbit-pr-review SKILL.
 test('outdated threads fall back to the original line in both listings', () => {
   assert.ok(/originalLine/.test(step3) && /line: \(\.comments\.nodes\[0\]\.line \/\/ \.comments\.nodes\[0\]\.originalLine\)/.test(step3),
     'finalize 3c listing uses line // originalLine');
-  assert.ok(/line: \(\.line \/\/ \.original_line\)/.test(CR_SKILL), 'coderabbit-pr-review Step 1 uses line // original_line');
+  assert.ok(/\.line \/\/= \.original_line/.test(CR_SKILL), 'coderabbit-pr-review Step 1 falls back with .line //= .original_line');
   const crFlat = crMatchSection().replace(/\s+/g, ' ');
   assert.ok(/neither a `line` nor an `original_line`/.test(crFlat), 'coderabbit-pr-review: only a comment with neither gets no match');
 });
