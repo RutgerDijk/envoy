@@ -174,12 +174,14 @@ Write it into a quoted heredoc and pass the body as JSON:
 
 ```bash
 OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
+: "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 REASON=$(cat <<'EOF'
 <reason or waiverReason, copied verbatim>
 EOF
 )
 jq -n --arg body "Checked during the Envoy review: $REASON" '{body: $body}' \
-  | gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments/<comment-id>/replies \
+  | gh api repos/$OWNER/$REPO/pulls/$PR_NUMBER/comments/<comment-id>/replies \
       --method POST --input -
 ```
 
