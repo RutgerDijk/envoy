@@ -39,7 +39,7 @@ session stays free, and Claude is re-invoked when the poller exits:
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 # Run with run_in_background: true. Claude is re-invoked when it exits.
 PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
 RETRIGGER_COUNT=$(jq -r '.retriggerCount // 0' .envoy/finalize/state.json 2>/dev/null || echo 0)
@@ -130,7 +130,7 @@ mapping between "what changed" and "which thread it resolves" survives in git hi
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 git add <all changed files for this cycle>
 COMMIT_MSG=$(node -e '
   const { buildCommitMessage } = require(process.argv[1] + "/lib/remediation-cycle.js");
@@ -161,7 +161,7 @@ cycle, right before pushing:
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 node -e '
   const { computeDrift } = require(process.argv[1] + "/lib/main-drift.js");
   const result = computeDrift(process.cwd());
@@ -243,7 +243,7 @@ That call is only the spacing. Whatever it returns, run the check below next. Ne
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 # Each step is a separate shell invocation — re-derive PR_NUMBER and PR_STATUS here.
 PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
 PR_STATUS="node $ENVOY_ROOT/lib/pr-status.js"

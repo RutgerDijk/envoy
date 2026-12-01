@@ -16,7 +16,7 @@ The session stays free, and Claude is re-invoked when the poller exits:
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 # Run with run_in_background: true. Claude is re-invoked when it exits.
 # CI: 15min max (synchronous checks, faster feedback loop than CodeRabbit).
 PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
@@ -47,7 +47,7 @@ the exit code:
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
 # `gh pr checks` has no `conclusion` field: use `bucket` (pass|fail|pending|skipping|cancel).
 # It exits 8 while checks are pending/failing but still prints the JSON, so keep stdout
@@ -103,7 +103,7 @@ those first.
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 # Preconditions in the guard (fail closed): no failures, clean tree, nothing unpushed.
 AHEAD=$(git rev-list --count @{u}..HEAD 2>/dev/null) || AHEAD=""   # no upstream / error => not last step
 if [ "$SUITE_OWED" = "true" ] && [ "$FAILED" = "0" ] \

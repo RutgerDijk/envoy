@@ -9,7 +9,7 @@ Update the file only through the `lib/session-state.js` CLI. Run from the worktr
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 node "$ENVOY_ROOT/lib/session-state.js" sync
 ```
 
@@ -93,7 +93,7 @@ any implementer — excluding the tasks Step 12 moved to batch:
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 node "$ENVOY_ROOT/skills/pickup/preflight.js" --init-scratchpad --exclude '<batched-id>,<batched-id>'
 ```
 

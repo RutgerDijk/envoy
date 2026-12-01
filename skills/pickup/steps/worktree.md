@@ -40,7 +40,7 @@ Use envoy:using-git-worktrees. **Worktrees are ALWAYS created in `.worktrees/`**
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 # Ensure .worktrees/ is gitignored
 grep -q "^\.worktrees/$" .gitignore 2>/dev/null || echo ".worktrees/" >> .gitignore
 
@@ -112,7 +112,7 @@ Read `.worktrees/$TOPIC/.claude/settings.local.json` and ensure these permission
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 cd .worktrees/<N>-$TOPIC
 
 # Guard: abort before any .envoy/ write if we're not actually inside this worktree
@@ -167,7 +167,7 @@ With no list, the CLI prints a note and changes nothing.
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 # Preflight wrote the task file in the main checkout and Step 4 moved only .envoy/,
 # so copy it into the worktree when it is not here (.envoy-tasks/ is gitignored).
 # One && chain: a failed copy or a failed node command stops it before the commit.

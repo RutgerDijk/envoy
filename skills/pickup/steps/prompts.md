@@ -65,7 +65,7 @@ cwd must be the worktree root.
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 D=$(mktemp -d)
 # 1. Write one markdown file per section into "$D" with the Write tool
 #    (see the table below): objective.md, constraints.md, acceptance.md,
@@ -126,7 +126,7 @@ any id that is not a registered agent:
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 node "$ENVOY_ROOT/skills/pickup/preflight.js" --scratchpad-briefing '<task-id>' > "$D/scratchpad.md"
 ```
 

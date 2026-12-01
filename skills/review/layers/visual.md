@@ -15,7 +15,7 @@ Invoke `envoy:visual-review` for Chrome DevTools verification.
    ```bash
    ENVOY_ROOT="<plugin root from SKILL.md>"
    : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-   case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+   case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
    node -e "
    const { resolveUrl, isAlreadyRunning } = require('$ENVOY_ROOT/lib/dev-server');
    const url = resolveUrl(process.cwd());

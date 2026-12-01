@@ -70,7 +70,7 @@ Update session state (`.envoy/pickup/session.json`, schema-validated on save) wi
 ```bash
 ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
-case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 node "$ENVOY_ROOT/lib/session-state.js" next-steps "Run envoy:review" "Run envoy:finalize"
 ```
 
