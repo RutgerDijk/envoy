@@ -260,7 +260,8 @@ test('every Bash block that uses BRANCH, WORKTREE_PATH, MAIN_REPO, PR_NUMBER or 
     for (const t of blocks.filter((b) => use.test(b))) {
       checked++;
       const firstUse = t.search(use);
-      const byCommand = t.search(new RegExp(`^${name}=\\$\\(`, 'm'));
+      // A command setter may be indented inside an if/else (Step 8).
+      const byCommand = t.search(new RegExp(`^\\s*${name}=\\$\\(`, 'm'));
       if (byCommand !== -1 && byCommand < firstUse) continue;
       const setAt = t.search(new RegExp(`^${name}="<[^>]+>"$`, 'm'));
       assert.ok(setAt !== -1, `block must set ${name} from the value an earlier step printed:\n${t}`);
