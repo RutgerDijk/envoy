@@ -210,6 +210,55 @@ test('a findings file with a non-integer or zero pass is rejected (exit 1)', () 
   }
 });
 
+// A corrupt or schema-invalid findings file must not block every later
+// review: init backs it up and starts fresh (#100 review-fix).
+function corruptBackups(dir) {
+  return fs.readdirSync(path.dirname(findingsPath(dir))).filter(n => /^findings\.corrupt-.+\.json$/.test(n));
+}
+
+for (const [label, content] of [
+  ['unparseable JSON', '{not json'],
+  ['a schema-invalid doc', JSON.stringify({ $schemaVersion: '1', issueNumber: 100, branch: 'feature/x', pass: 0, findings: 'nope' })],
+]) {
+  test(`init on ${label} backs it up, warns on stderr, writes a fresh doc and exits 0`, () => {
+    const dir = mkTmp();
+    fs.mkdirSync(path.dirname(findingsPath(dir)), { recursive: true });
+    fs.writeFileSync(findingsPath(dir), content);
+    const r = run(['init', dir, '--issue', '100', '--branch', 'feature/x']);
+    assert.strictEqual(r.status, 0, `exit ${r.status}: ${r.stdout}${r.stderr}`);
+    const backups = corruptBackups(dir);
+    assert.strictEqual(backups.length, 1, `one backup: ${backups}`);
+    assert.ok(!/[:\s]/.test(backups[0]), `filesystem-safe name: ${backups[0]}`);
+    assert.strictEqual(fs.readFileSync(path.join(path.dirname(findingsPath(dir)), backups[0]), 'utf8'), content);
+    assert.ok(r.stderr.includes(backups[0]), `stderr names the backup: ${r.stderr}`);
+    assert.match(r.stderr, /waiver/i);
+    assert.match(r.stderr, /reject/i);
+    const fresh = readDoc(dir);
+    assert.strictEqual(fresh.pass, 1);
+    assert.deepStrictEqual(fresh.findings, []);
+    assert.strictEqual(fresh.branch, 'feature/x');
+  });
+}
+
+test('status and add on a corrupt findings file still exit 1 and make no backup', () => {
+  const dir = mkTmp();
+  fs.mkdirSync(path.dirname(findingsPath(dir)), { recursive: true });
+  fs.writeFileSync(findingsPath(dir), '{not json');
+  assert.strictEqual(run(['status', dir]).status, 1);
+  assert.strictEqual(run(['add', dir, writeJson(dir, 'a.json', [reviewerFinding()]), '--source', 'code-reviewer']).status, 1);
+  assert.deepStrictEqual(corruptBackups(dir), []);
+  assert.strictEqual(fs.readFileSync(findingsPath(dir), 'utf8'), '{not json');
+});
+
+test('init on a valid findings file makes no backup and prints no warning', () => {
+  const dir = mkTmp();
+  initWith(dir, { 'code-reviewer': [reviewerFinding()] });
+  const r = mustRun(['init', dir, '--issue', '100', '--branch', 'feature/x']);
+  assert.deepStrictEqual(corruptBackups(dir), []);
+  assert.strictEqual(r.stderr, '');
+  assert.strictEqual(readDoc(dir).pass, 2);
+});
+
 // ── add ───────────────────────────────────────────────────────────
 
 section('add');
