@@ -21,7 +21,9 @@ Invoke `envoy:visual-review` for Chrome DevTools verification.
    "
    ```
 
-   On `NO_URL` (resolveUrl returned null), ask the user for the URL through
+   On `NO_URL` (resolveUrl returned null: no override url, no port in the
+   dev script or vite config, and no server answers on the Vite/Next
+   default port or a common port), ask the user for the URL through
    AskUserQuestion. `envoy:visual-review`'s Step 1 starts the server when it
    is DOWN — this check is a lightweight confirmation, not a replacement.
 2. **Identify affected pages** from changed files

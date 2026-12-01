@@ -133,9 +133,10 @@ pgrep -f "vite" > /dev/null && echo "✓ Frontend running" || echo "✗ Frontend
 Run the frontend check only when the repo has a frontend. The repo has a frontend when it holds a package.json with a `dev` or `start` script, a vite.config.* or next.config.* file, or `.envoy/visual.json`. With no frontend
 (a backend-only repo or library), skip the frontend check and do not ask.
 If the repo has a frontend and `APP_URL` is empty (resolveUrl returned
-null), ask the user for the frontend URL through AskUserQuestion. Do not guess a port. Null means no
-override url in the visual config, no port in the dev script or vite/next
-config, and no common port answering.
+null), ask the user for the frontend URL through AskUserQuestion. Do not guess a port. Null means
+no server answers: no override url in the visual config, no port in the
+dev script or vite config, and no server answering on the Vite/Next
+default port or a common port.
 
 ### PR Conversation Check
 

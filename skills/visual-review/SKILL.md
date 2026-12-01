@@ -27,14 +27,17 @@ fixed port. Detect and manage the dev server via `lib/dev-server.js`:
 **1-url. Resolve the page URL.** Never hard-code a port.
 
 ```bash
-APP_URL=$(node "${CLAUDE_SKILL_DIR}/../../lib/dev-server.js" url)
+APP_URL=$(node "${CLAUDE_SKILL_DIR}/../../lib/dev-server.js" url --allow-default)
 TARGET_URL="$APP_URL"
 ```
 
 `resolveUrl` returns the `.envoy/visual.json` `url` when set; else
 `http://localhost:<port>` with the port read from the dev/start script
-(`--port`, `-p`, `PORT=`) or `vite.config.*` `server.port` (Next: 3000);
-else the first common port that answers a GET; else nothing. When the
+(`--port`, `-p`, `PORT=`) or `vite.config.*` `server.port`; else the
+framework default port (Vite's, or Next's 3000) when the repo runs Vite or
+Next; else the first common port that answers a GET; else nothing.
+`--allow-default` returns the framework default even when no server
+answers there yet, so 1a and 1b can start the server on it. When the
 output is empty (null), ask the user for the URL through AskUserQuestion
 and use the answer as `APP_URL`. Do not guess a port.
 
