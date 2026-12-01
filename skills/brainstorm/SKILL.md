@@ -179,7 +179,7 @@ the payload file against the schema. On failure, fix the payload and validate
 again until it passes. Never create the issue with an invalid payload.
 
 ```bash
-# 1c. Validate the payload (schema + spec fields; writes nothing). Must exit 0.
+# 1c. Validate the payload (schema, spec fields, dependsOn order; writes nothing). Must exit 0.
 node "${CLAUDE_SKILL_DIR}/write-tasks.js" --check .envoy/brainstorm/tasks-payload.json
 ```
 

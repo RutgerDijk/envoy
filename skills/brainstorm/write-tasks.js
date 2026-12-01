@@ -13,7 +13,11 @@
  * writes the local (gitignored) .envoy-tasks/<issueNumber>.json. The issue's
  * embedded block is the durable copy; pickup rematerializes the file from it.
  *
- * --check runs the same schema and spec-field checks before the issue exists
+ * Both forms also run lib/task-payload.js orderByDependencies (the check
+ * pickup preflight runs): duplicate task ids, a dependsOn naming an unknown
+ * id, or a dependsOn cycle exit 1 with its message.
+ *
+ * --check runs the same schema, spec-field and dependency checks before the issue exists
  * (a placeholder issue number stands in when the payload has none) and writes
  * nothing.
  *
@@ -31,6 +35,7 @@ const {
   renderEmbeddedBlock,
   ensureTasksDirIgnored,
 } = require(path.join(REPO_ROOT, 'lib', 'tasks-embed'));
+const { orderByDependencies } = require(path.join(REPO_ROOT, 'lib', 'task-payload'));
 
 function fail(msg) {
   process.stderr.write(`write-tasks: ${msg}\n`);
@@ -48,7 +53,8 @@ function readPayload(tasksJsonPath) {
   }
 }
 
-// Schema validation, then spec-field enforcement. Exits 1 on the first that fails.
+// Schema validation, spec-field enforcement, then the dependency order check.
+// Exits 1 on the first that fails.
 function checkPayload(payload) {
   const result = validate('tasks', payload);
   if (!result.valid) {
@@ -64,6 +70,14 @@ function checkPayload(payload) {
     process.stderr.write('write-tasks: spec-field enforcement failed:\n');
     for (const e of spec.errors) process.stderr.write(`  - ${e}\n`);
     process.exit(1);
+  }
+
+  // The same dependency check pickup preflight runs: duplicate ids, unknown
+  // dependsOn ids and cycles are rejected here, before the issue is written.
+  try {
+    orderByDependencies(payload.tasks);
+  } catch (err) {
+    fail(`dependency check failed: ${err.message}`);
   }
 }
 
