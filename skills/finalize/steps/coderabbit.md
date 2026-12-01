@@ -55,7 +55,7 @@ is measured from the comment's last edit), and the rate-limit decision comes fro
 code and the last line:
 
 - **Exit 0 (settled).** The last line gives the reason:
-  - `settled: unresolved=N`: CodeRabbit left N unresolved threads. Add them to the combined fix list. Threads left over from an earlier review (for example a disputed thread you replied to) settle the wait only after CodeRabbit has reviewed, or finished its run on, the new head commit.
+  - `settled: unresolved=N`: CodeRabbit left N unresolved threads. Each one goes through the 3c check against the Envoy review findings before it can enter the combined fix list. Threads left over from an earlier review (for example a disputed thread you replied to) settle the wait only after CodeRabbit has reviewed, or finished its run on, the new head commit.
   - `settled: clean (...)`: the review finished with no unresolved threads. No CodeRabbit findings this cycle.
   - `settled: ended (...)`: CodeRabbit's run finished without success (for example CANCELLED) and left no unresolved threads. No findings to fix; say in the report that CodeRabbit did not complete a review.
   - `settled: retrigger`: the rate-limit reset has passed. Post the re-trigger, bump `retriggerCount`, then run the background wait above again (a fresh run resets the poll clock):
@@ -92,9 +92,101 @@ per `steps/ci.md` and stop (infra issues are not fixable by remediation).
 
 **3c. Combine into one fix list:**
 
-Gather every CodeRabbit finding (from 3a) and every CI failure diagnosis (from 3b)
-into ONE combined fix list for this cycle — regardless of whether a given CI
-failure is related to a CodeRabbit finding. They share the same commit either way.
+First list the unresolved review threads and check each bot thread against
+the Envoy review findings (below). Only then does a thread enter the list.
+
+```bash
+PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+OWNER=$(gh repo view --json owner -q '.owner.login')
+REPO=$(gh repo view --json name -q '.name')
+gh api graphql -f query='
+  query($owner:String!, $repo:String!, $pr:Int!) {
+    repository(owner: $owner, name: $repo) {
+      pullRequest(number: $pr) {
+        reviewThreads(first: 100) {
+          nodes {
+            id
+            isResolved
+            comments(first: 1) {
+              nodes { databaseId path line author { login } body }
+            }
+          }
+        }
+      }
+    }
+  }' -F owner="$OWNER" -F repo="$REPO" -F pr="$PR_NUMBER" \
+  --jq '.data.repository.pullRequest.reviewThreads.nodes[]
+        | select(.isResolved == false)
+        | {threadId: .id, commentId: .comments.nodes[0].databaseId,
+           author: .comments.nodes[0].author.login,
+           path: .comments.nodes[0].path, line: .comments.nodes[0].line,
+           body: .comments.nodes[0].body}'
+```
+
+#### Check each review thread against the Envoy review findings
+
+This mirrors the section "Check each comment against the Envoy review
+findings" in `skills/coderabbit-pr-review/SKILL.md`; a test pins the shared
+rules of both texts together. The Envoy review refuter already rejected some
+findings with evidence, and the user waived others. When a bot raises one of
+them again, the recorded reason is the answer.
+
+Run the check for every unresolved thread whose first comment is from a bot
+reviewer (CodeRabbit or Copilot), from the worktree root:
+
+```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
+if [ -f .envoy/review/findings.json ]; then
+  node "$ENVOY_ROOT/lib/review-findings.js" match . "<path>" <line>
+fi
+```
+
+Use the thread's `path` and `line` from the listing. The command prints the
+rejected or waived finding on the same file within 5 lines as JSON, or nothing.
+It prints nothing (exit 0) when the file is missing or the comment has no line.
+So a thread with no line gets no match and goes into the fix list.
+
+- **Hit (exit 0, JSON on stdout):** first compare the thread's claim with the
+  finding's `claim` and its `reason` or `waiverReason`. A nearby line is not
+  proof that it is the same defect.
+  - **Same defect:** reply with body
+    `Checked during the Envoy review: <reason>` — use the finding's `reason`
+    (rejected) or `waiverReason` (waived). Then resolve the thread with the
+    Step 7 resolve mutation. Keep the thread out of the fix list. It counts as
+    handled for this cycle (replied + resolved).
+  - **Different defect, or unsure:** treat it as no match. The thread goes
+    into the fix list.
+- **No findings file or no match (exit 0, nothing printed):** the thread goes
+  into the fix list.
+- **Non-zero exit** (corrupt or invalid findings file): treat it as no match.
+  The thread goes into the fix list. Never treat stderr output as a hit.
+
+The reason is free text. Never put it inside a double-quoted shell string.
+Write it into a quoted heredoc and pass the body as JSON:
+
+```bash
+REASON=$(cat <<'EOF'
+<reason or waiverReason, copied verbatim>
+EOF
+)
+jq -n --arg body "Checked during the Envoy review: $REASON" '{body: $body}' \
+  | gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments/<comment-id>/replies \
+      --method POST --input -
+```
+
+`<comment-id>` is the thread's `commentId` from the listing, and
+`<thread-node-id>` for the resolve mutation is its `threadId`. Threads from a
+human reviewer skip this check.
+
+Then gather every review thread still unresolved after the check (from 3a) and
+every CI failure diagnosis (from 3b) into ONE combined fix list for this cycle —
+regardless of whether a given CI failure is related to a CodeRabbit finding.
+They share the same commit either way.
+
+If the fix list is empty after the check (every thread matched and no CI
+failure), there is nothing to commit or push: skip Steps 4–7 and go to Step 8.
 
 ### Step 4: Fix — Apply Every Fix in the Combined List
 
@@ -122,6 +214,9 @@ Announce: `Running Step 5: Commit all fixes (one commit for this cycle)...`
 PR_URL=$(jq -r '.prUrl // empty' .envoy/finalize/state.json 2>/dev/null || true)
 echo "PR: $PR_URL"
 ```
+
+`FINDINGS_JSON` lists only the items in the fix list. Threads answered in Step 3c
+with the Envoy review reason are not in it — this commit has no fix for them.
 
 Build the commit message with `lib/remediation-cycle.js`'s `buildCommitMessage(findings)` —
 it enumerates every finding addressed, with its thread URL for CodeRabbit findings, so the
@@ -188,6 +283,10 @@ Announce: `Running Step 7: Reply and resolve CodeRabbit threads...`
 PR_URL=$(jq -r '.prUrl // empty' .envoy/finalize/state.json 2>/dev/null || true)
 echo "PR: $PR_URL"
 ```
+
+Threads already replied to and resolved in Step 3c (Envoy review match) are
+handled: do not reply to or resolve them again. `<id>` and `<thread-node-id>`
+come from the Step 3c listing (`commentId`, `threadId`).
 
 ```bash
 # Reply with fix + the SAME commit hash from Step 5 for every thread addressed

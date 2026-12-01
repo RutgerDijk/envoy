@@ -89,7 +89,7 @@ Assumes `/envoy:review` has already run. No local reviews here.
 
 1. Push branch and create PR. The PR body carries `## Review evidence` (one line per review layer with its status and counts, then each waived finding with its reason) and `## Reversibility` (`two-way`, or `one-way: <reason>` when a changed file matches a detected stack's `## One-Way Changes` glob), both from `lib/pr-evidence.js`, before the Envoy trail. There is no Test Plan check-box list.
 2. Poll GitHub CodeRabbit via the shared `lib/pr-status.js` snapshot — unresolved review threads (GraphQL, not REST comment counts) plus rate-limit state (exponential backoff, 22min max)
-3. Address every finding through `envoy:coderabbit-pr-review`. A comment that repeats a finding review rejected or the user waived (`review-findings.js match`) gets the recorded reason as its reply instead of a fix; everything else, nitpicks included, is fixed
+3. Address every finding through `envoy:coderabbit-pr-review`. Before a bot thread (CodeRabbit or Copilot) enters the fix list, finalize checks it with `review-findings.js match`: a thread that repeats a finding review rejected or the user waived gets the recorded reason as its reply, is resolved and stays out of the fix list; everything else, nitpicks included, is fixed
 4. Reply to each comment with fix + commit hash (or the recorded reason), resolve thread
 5. Push fixes, re-poll (max 3 cycles)
 6. Poll CI, auto-fix failures via `/envoy:fix-ci`
