@@ -204,9 +204,10 @@ function crMatchSection() {
 function finalizeMatchSection() {
   const start = step3.search(/^#### Check each review thread against the Envoy review findings/m);
   if (start < 0) return '';
-  const rest = step3.slice(start + 1);
+  const bodyStart = step3.indexOf('\n', start) + 1;
+  const rest = step3.slice(bodyStart);
   const end = rest.search(/^(#### |\*\*3|### )/m);
-  return end >= 0 ? step3.slice(start, start + 1 + end) : step3.slice(start);
+  return end >= 0 ? step3.slice(start, bodyStart + end) : step3.slice(start);
 }
 
 test('Step 3 lists every unresolved review thread with the ids, path and line the check needs', () => {
