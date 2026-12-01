@@ -429,6 +429,16 @@ test('a missing verification file prints a line and exits 0', () => {
   });
 });
 
+test('a --verification path that is a directory prints the not-found line, keeps reversibility, exits 0', () => {
+  withRepo(({ dir }) => {
+    fs.mkdirSync(path.join(dir, '.envoy/hotfix'), { recursive: true });
+    const r = run(dir, ['--pr-body', dir, '--verification', '.envoy/hotfix']);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(/Verification file not found/.test(sectionText(r.stdout, 'Review evidence')), r.stdout);
+    assert.ok(/^one-way: /m.test(sectionText(r.stdout, 'Reversibility')), r.stdout);
+  });
+});
+
 section('no handoff and no verification');
 
 test('prints "No review evidence recorded", computes reversibility, exits 0', () => {
