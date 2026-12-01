@@ -16,7 +16,7 @@ Show where tokens go — which skills, phases, models, and branches consume the 
 ### Step 1: Load Cost Reporter
 
 ```javascript
-const { findProjectDir, getRecentUsage, formatReport, aggregateTeamReports, discoverAllProjects } = require('../../lib/cost-reporter');
+const { findProjectDir, getRecentUsage, formatReport, aggregateTeamReports, discoverAllProjects } = require('${CLAUDE_SKILL_DIR}/../../lib/cost-reporter');
 const projectDir = findProjectDir(process.cwd());
 ```
 
@@ -52,7 +52,7 @@ console.log(formatReport(teamData));
 
 For `--session`, use the current session ID:
 ```javascript
-const { getSessionUsage } = require('../../lib/cost-reporter');
+const { getSessionUsage } = require('${CLAUDE_SKILL_DIR}/../../lib/cost-reporter');
 const usage = getSessionUsage(projectDir, process.env.CLAUDE_SESSION_ID);
 ```
 

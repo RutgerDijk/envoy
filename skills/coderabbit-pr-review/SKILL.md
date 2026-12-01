@@ -52,7 +52,7 @@ gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments \
 Use `lib/coderabbit-parser.js` for regex-first parsing — avoids LLM tokens for 95%+ of comments:
 
 ```javascript
-const { parseComments } = require('../../lib/coderabbit-parser');
+const { parseComments } = require('${CLAUDE_SKILL_DIR}/../../lib/coderabbit-parser');
 const result = parseComments(comments);
 // result.parsed — array of { path, line, severity, suggestion, category, confidence, needsLLM }
 // result.regexRate — e.g., "96%"
