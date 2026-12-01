@@ -307,6 +307,29 @@ test('outdated threads fall back to the original line in both listings', () => {
   assert.ok(/neither a `line` nor an `original_line`/.test(crFlat), 'coderabbit-pr-review: only a comment with neither gets no match');
 });
 
+test('every bash block in skills/finalize/steps/*.md that uses $PR_NUMBER sets and guards it first', () => {
+  const SET = 'PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)';
+  const GUARD = ': "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"';
+  const dir = path.join(REPO_ROOT, 'skills', 'finalize', 'steps');
+  const bad = [];
+  let count = 0;
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.md'))) {
+    const text = fs.readFileSync(path.join(dir, f), 'utf8');
+    const re = /```[^\n]*\n([\s\S]*?)```/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const lines = m[1].split('\n').map((l) => l.trim());
+      const use = lines.findIndex((l) => l !== SET && l !== GUARD && /\$\{?PR_NUMBER\b/.test(l));
+      if (use < 0) continue;
+      count++;
+      const set = lines.indexOf(SET);
+      if (set < 0 || set > use || lines[set + 1] !== GUARD) bad.push(`${f}: ${lines[use]}`);
+    }
+  }
+  assert.ok(count >= 8, `expected the finalize blocks that use $PR_NUMBER, found ${count}`);
+  assert.deepStrictEqual(bad, [], 'set PR_NUMBER from state.json and guard it with :? before its first use');
+});
+
 test('the finalize and coderabbit-pr-review match rules stay identical (pinned sentences)', () => {
   const cr = crMatchSection().replace(/\s+/g, ' ');
   const fz = finalizeMatchSection().replace(/\s+/g, ' ');
