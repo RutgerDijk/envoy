@@ -157,6 +157,16 @@ const BLOCKED = [
   ['FOO=1 git reset --hard', /git stash push -u/],
   ['if git reset --hard; then echo ok; fi', /git stash push -u/],
   ['/usr/bin/git reset --hard', /git stash push -u/],
+  // a real -f next to a value-taking option stays blocked (#100 review-fix)
+  ['git checkout -b topic -f', /git stash push -u/],
+  ['git checkout -m -f main', /git stash push -u/],
+  ['git checkout -bf', /git stash push -u/],
+  ['git push -o ci.skip -f', /--force-with-lease/],
+  ['git push --repo origin --force', /--force-with-lease/],
+  ['git clean -e build/ -f', /git clean -n/],
+  ['git branch -d -f old', /git branch -d/],
+  ['git branch -u origin/x -d -f old', /git branch -d/],
+  ['git restore -s HEAD .', /name the paths/i],
 ];
 
 for (const [cmd, safe] of BLOCKED) {
@@ -204,6 +214,25 @@ const ALLOWED = [
   'echo "git reset --hard"',
   "grep -n 'git push --force' docs/x.md",
   'git log --oneline',
+  // -f only as the value of a value-taking option (#100 review-fix)
+  'git checkout -b -f',
+  'git checkout -B -f main',
+  'git checkout --orphan -f',
+  'git push -o -f origin topic',
+  'git push --push-option -f',
+  'git push --repo -f',
+  'git push --receive-pack -f origin',
+  'git push --exec -f origin',
+  'git clean -n -e -f',
+  'git clean -f -e -f build/',
+  'git clean -f --exclude -f build/',
+  'git branch -d -u -f old',
+  'git branch --set-upstream-to -f old',
+  'git branch -d --format -f old',
+  'git branch -d --sort -f old',
+  'git branch -d --points-at -f old',
+  'git restore -s -f src/file.cs',
+  'git restore --source -f src/file.cs',
   '',
   'ls -la',
 ];
