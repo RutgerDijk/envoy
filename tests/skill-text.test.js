@@ -36,9 +36,10 @@ function test(name, fn) {
 
 const REPO_ROOT = path.join(__dirname, '..');
 const DOLLAR_DIGIT = /\$\{?[0-9]/g;
-// `require('./lib/...')` resolves against the consumer repo's cwd, not the
-// plugin, and fails with MODULE_NOT_FOUND (#100 task-3).
-const CWD_LIB_REQUIRE = /require\(['"]\.\/lib\//g;
+// `require('./lib/...')`, `require('../../lib/...')` and a bare
+// `require('lib/...')` resolve against the consumer repo's cwd, not the
+// plugin, and fail with MODULE_NOT_FOUND (#100 task-3, review).
+const CWD_LIB_REQUIRE = /require\(['"](?:\.{1,2}\/)*lib\//g;
 
 function listMarkdown(dir) {
   const out = [];
@@ -163,12 +164,22 @@ test('fixture holding the double-quoted form is flagged', () => {
   assert.strictEqual(hits.length, 1, formatHits(hits));
 });
 
+test('fixture holding the ../../lib/ form is flagged', () => {
+  const hits = scanFile(fixture("require('../../lib/ledger').appendEvent();\n"), CWD_LIB_REQUIRE);
+  assert.strictEqual(hits.length, 1, formatHits(hits));
+});
+
+test('fixture holding the bare lib/ form is flagged', () => {
+  const hits = scanFile(fixture('require("lib/coderabbit-retrigger.js");\n'), CWD_LIB_REQUIRE);
+  assert.strictEqual(hits.length, 1, formatHits(hits));
+});
+
 test('fixture requiring through ${CLAUDE_SKILL_DIR} passes', () => {
   const hits = scanFile(fixture("require('${CLAUDE_SKILL_DIR}/../../lib/x')\n"), CWD_LIB_REQUIRE);
   assert.deepStrictEqual(hits, []);
 });
 
-test('no skill or agent .md file requires ./lib/ from the consumer cwd', () => {
+test('no skill or agent .md file requires lib/ from the consumer cwd', () => {
   const hits = skillAndAgentMarkdown().flatMap((f) => scanFile(f, CWD_LIB_REQUIRE));
   assert.strictEqual(hits.length, 0, `cwd-relative lib require found:\n${formatHits(hits)}`);
 });
