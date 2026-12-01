@@ -1820,8 +1820,8 @@ test('verification allowed-tools pins AskUserQuestion', () => {
 
 test('visual-review URL line runs from a consumer cwd and prints the override url', () => {
   const s = read(VR_REL);
-  const line = s.split('\n').find((l) => /^APP_URL=\$\(node "\$\{CLAUDE_SKILL_DIR\}\/\.\.\/\.\.\/lib\/dev-server\.js" url\)/.test(l.trim()));
-  assert.ok(line, 'visual-review holds APP_URL=$(node "${CLAUDE_SKILL_DIR}/../../lib/dev-server.js" url)');
+  const line = s.split('\n').find((l) => /^APP_URL=\$\(node "\$\{CLAUDE_SKILL_DIR\}\/\.\.\/\.\.\/lib\/dev-server\.js" url( --allow-default)?\)/.test(l.trim()));
+  assert.ok(line, 'visual-review holds APP_URL=$(node "${CLAUDE_SKILL_DIR}/../../lib/dev-server.js" url [--allow-default])');
   const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-text-consumer-'));
   tmpRoots.push(consumer);
   fs.mkdirSync(path.join(consumer, '.envoy'));
