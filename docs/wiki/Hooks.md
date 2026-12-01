@@ -46,13 +46,14 @@ Setting `ENVOY_OVERRIDE=1` in the environment (not in the command text; only the
 
 ## Git Guard
 
-A whole-tree checkout, a hard reset or a forced push throws away work in one command. `hooks/git-guard.js` blocks these with exit 2 and prints the matched command and its safe form. It blocks in observe mode too: this is the one approved exception to observe-first.
+A whole-tree checkout, a forced checkout or switch, a hard reset or a forced push throws away work in one command. `hooks/git-guard.js` blocks these with exit 2 and prints the matched command and its safe form. It blocks in observe mode too: this is the one approved exception to observe-first.
 
 | Blocked command | Safe form |
 |-----------------|-----------|
 | `git reset --hard` | `git stash push -u -m "<tag>"` (restore with `git stash apply <sha>`) or a WIP commit |
 | `git checkout` with pathspec `.`, `./`, `./*`, `:/` or `*` | Name the paths: `git checkout -- <path>...` |
 | `git checkout -f` / `--force` (with or without a branch, also `-fq`) | Commit or `git stash push -u -m "<tag>"` first, then a plain `git checkout <branch>` |
+| `git switch -f` / `--force` (also in a cluster such as `-fq`) / `--discard-changes` | Commit or `git stash push -u -m "<tag>"` first, then a plain `git switch <branch>` |
 | `git restore` with pathspec `.`, `./`, `./*`, `:/` or `*` (allowed when `--staged` is given without `--worktree`) | Name the paths: `git restore <path>...`; unstage with `git restore --staged <path>` |
 | `git clean -f` / `--force` with no pathspec or a whole-tree one (`-fn` too: the guard is conservative) | `git clean -n` first, then `git clean -f <pathspec>` |
 | `git push --force` / `-f` | `git push --force-with-lease` |
@@ -60,7 +61,7 @@ A whole-tree checkout, a hard reset or a forced push throws away work in one com
 | `git stash drop` / `git stash clear` | `git stash list`, find the entry by its message and confirm it; the confirmed `git stash drop stash@{n}` needs `ENVOY_OVERRIDE=1` |
 | `git worktree remove --force` / `-f` | List uncommitted and ignored files (`node lib/worktree-state.js changes <path>`, the plugin CLI that `/envoy:cleanup` runs), ask, then `git worktree remove <path>` |
 
-Allowed examples: `git checkout -- src/file.cs`, `git checkout -b topic`, `git restore --staged .`, `git clean -fd build/`, `git clean -n`, `git push --force-with-lease`, `git branch -d old`, `git stash pop`.
+Allowed examples: `git checkout -- src/file.cs`, `git checkout -b topic`, `git switch main`, `git switch -c topic`, `git restore --staged .`, `git clean -fd build/`, `git clean -n`, `git push --force-with-lease`, `git branch -d old`, `git stash pop`.
 
 How it reads a command:
 - A chain joined with `&&`, `;`, `||`, `|` or a newline is split into segments (the config-protection tokenizer); the guard blocks when any segment matches.

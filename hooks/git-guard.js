@@ -1,4 +1,4 @@
-// ABOUTME: PreToolUse[Bash] guard that blocks destructive git commands (reset --hard, whole-tree checkout, push --force, ...).
+// ABOUTME: PreToolUse[Bash] guard that blocks destructive git commands (reset --hard, whole-tree checkout, switch -f, push --force, ...).
 // ABOUTME: Blocks in observe mode too; ENVOY_OVERRIDE (env or inline prefix) allows one and logs an override record.
 'use strict';
 
@@ -7,6 +7,7 @@
  *  - git reset --hard
  *  - git checkout with a whole-tree pathspec (`.`, `./`, `./*`, `:/`, `*`),
  *    or with -f/--force (also in a short cluster such as -fq)
+ *  - git switch with -f/--force (also in a short cluster) or --discard-changes
  *  - git restore with a whole-tree pathspec, unless --staged/-S is given
  *    without --worktree/-W
  *  - git clean with -f/--force and no pathspec (a whole-tree pathspec counts
@@ -19,6 +20,7 @@
  * Git global options before the subcommand (-C dir, -c k=v, --git-dir,
  * --work-tree, --namespace, --no-pager, ...) are skipped. The value of a
  * subcommand option that takes one as the next word (`checkout -b <name>`,
+ * `switch -c <name>`,
  * `push -o <opt>`, `clean -e <pattern>`, ...; see SUB_ARG_OPTS) is skipped
  * before flags are read, so `git checkout -b -f` (a branch named -f) is
  * allowed. An attached value (`-bf`) still reads as a flag cluster. Flags
@@ -66,6 +68,7 @@ const GIT_GLOBAL_ARG_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--
 // --merged) are left out, so a following -f still counts as a flag.
 const SUB_ARG_OPTS = new Map(Object.entries({
   checkout: new Set(['-b', '-B', '--orphan', '--conflict', '--pathspec-from-file', '-U', '--unified', '--inter-hunk-context']),
+  switch: new Set(['-c', '-C', '--create', '--force-create', '--orphan', '--conflict']),
   restore: new Set(['-s', '--source', '--conflict', '--pathspec-from-file', '-U', '--unified', '--inter-hunk-context']),
   clean: new Set(['-e', '--exclude']),
   push: new Set(['-o', '--push-option', '--repo', '--receive-pack', '--exec']),
@@ -76,7 +79,7 @@ const SUB_ARG_OPTS = new Map(Object.entries({
 
 const SAFE = {
   reset: 'save the work instead: `git stash push -u -m "<tag>"` (restore with `git stash apply <sha>`) or a WIP commit',
-  checkoutForce: 'commit or `git stash push -u -m "<tag>"` first, then a plain `git checkout <branch>` (no -f)',
+  checkoutForce: 'commit or `git stash push -u -m "<tag>"` first, then a plain `git checkout <branch>` or `git switch <branch>` (no -f/--force/--discard-changes)',
   checkout: 'name the paths to discard: `git checkout -- <path>...` (check `git status` first)',
   restore: 'name the paths to discard: `git restore <path>...`, or unstage only with `git restore --staged <path>`',
   clean: 'run `git clean -n` first to see what would go, then `git clean -f <pathspec>`',
@@ -194,6 +197,9 @@ function classify(sub, rawArgs) {
     case 'checkout':
       if (hasLong(flags, '--force') || hasShort(flags, 'f')) return 'checkoutForce';
       return hasWholeTree(args) ? 'checkout' : null;
+    case 'switch':
+      // Same loss as checkout -f: local modifications are thrown away.
+      return hasLong(flags, '--force', '--discard-changes') || hasShort(flags, 'f') ? 'checkoutForce' : null;
     case 'restore': {
       if (!hasWholeTree(args)) return null;
       // --staged exempts the command, so only its exact spelling counts.

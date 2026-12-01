@@ -16,8 +16,9 @@
  *    a protected linter/formatter config basename (see the parser notes in
  *    config-protection.js for supported forms and known limits).
  *  - git-guard: gitGuard.run — blocks destructive git commands (reset --hard,
- *    whole-tree checkout/restore, clean -f, push --force, branch -D, stash
- *    drop/clear, worktree remove --force), in observe mode too. ENVOY_OVERRIDE
+ *    whole-tree checkout/restore, checkout/switch --force, switch
+ *    --discard-changes, clean -f, push --force, branch -D, stash drop/clear,
+ *    worktree remove --force), in observe mode too. ENVOY_OVERRIDE
  *    (env or inline prefix) lets one through and logs an override record.
  *
  * All guards always run; the hook blocks (exit 2) if any returns 2.

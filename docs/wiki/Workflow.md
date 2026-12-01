@@ -109,7 +109,7 @@ After the PR is merged:
 
 Use `--all` to clean up all merged worktrees at once.
 
-The [git guard](Hooks#git-guard) blocks destructive git commands (hard reset, whole-tree checkout, forced push, forced worktree removal, ...) in every phase.
+The [git guard](Hooks#git-guard) blocks destructive git commands (hard reset, whole-tree checkout, forced checkout or switch, forced push, forced worktree removal, ...) in every phase.
 
 ## Supporting disciplines
 
