@@ -40,11 +40,10 @@ Parse GitHub CodeRabbit PR comments, apply fixes, reply with commit hash, and re
 
 ```bash
 # Get all review comments on the PR
-OWNER=$(gh repo view --json owner -q '.owner.login')
-REPO=$(gh repo view --json name -q '.name')
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 
 gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments \
-  --jq '.[] | select(.user.login == "coderabbitai" or .user.login == "github-actions[bot]") | {id, path, line, body, created_at, in_reply_to_id}'
+  --jq '.[] | select(.user.login == "coderabbitai" or .user.login == "github-actions[bot]") | .line //= .original_line | {id, path, line, body, created_at, in_reply_to_id}'
 ```
 
 ### Step 2: Parse Each Comment (Regex-First)
@@ -112,6 +111,8 @@ fi
 Use the comment's `path` and `line` from Step 1. The command prints the
 rejected or waived finding on the same file within 5 lines as JSON, or nothing.
 It prints nothing (exit 0) when the file is missing or the comment has no line.
+Step 1 falls back to `original_line` for an outdated comment, so only a comment
+with neither a `line` nor an `original_line` gets no match.
 
 - **Hit (exit 0, JSON on stdout):** first compare the CodeRabbit comment's claim
   with the finding's `claim` and its `reason` or `waiverReason`. A nearby line
@@ -132,6 +133,7 @@ The reason is free text. Never put it inside a double-quoted shell string.
 Write it into a quoted heredoc and pass the body as JSON:
 
 ```bash
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 REASON=$(cat <<'EOF'
 <reason or waiverReason, copied verbatim>
 EOF
@@ -169,6 +171,7 @@ After fixing, reply to the original comment:
 
 ```bash
 # Reply with fix details + commit hash
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 COMMIT_HASH=$(git rev-parse --short HEAD)
 
 gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments/<comment-id>/replies \
@@ -178,6 +181,7 @@ gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments/<comment-id>/replies \
 
 For suggestions not applied:
 ```bash
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments/<comment-id>/replies \
   --method POST \
   --field body="Not applied: <explanation why>. The current approach <reason>."
@@ -201,6 +205,7 @@ gh api graphql -f query='
 **Note:** You need the thread's node ID, which may require fetching via GraphQL:
 
 ```bash
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 gh api graphql \
   -f query='
     query($owner:String!, $repo:String!, $pr:Int!) {

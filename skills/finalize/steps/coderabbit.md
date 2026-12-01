@@ -97,8 +97,7 @@ the Envoy review findings (below). Only then does a thread enter the list.
 
 ```bash
 PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
-OWNER=$(gh repo view --json owner -q '.owner.login')
-REPO=$(gh repo view --json name -q '.name')
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 gh api graphql -f query='
   query($owner:String!, $repo:String!, $pr:Int!) {
     repository(owner: $owner, name: $repo) {
@@ -108,7 +107,7 @@ gh api graphql -f query='
             id
             isResolved
             comments(first: 1) {
-              nodes { databaseId path line author { login __typename } body }
+              nodes { databaseId path line originalLine author { login __typename } body }
             }
           }
         }
@@ -120,7 +119,8 @@ gh api graphql -f query='
         | {threadId: .id, commentId: .comments.nodes[0].databaseId,
            author: .comments.nodes[0].author.login,
            authorType: .comments.nodes[0].author.__typename,
-           path: .comments.nodes[0].path, line: .comments.nodes[0].line,
+           path: .comments.nodes[0].path,
+           line: (.comments.nodes[0].line // .comments.nodes[0].originalLine),
            body: .comments.nodes[0].body}'
 ```
 
@@ -147,7 +147,9 @@ fi
 Use the thread's `path` and `line` from the listing. The command prints the
 rejected or waived finding on the same file within 5 lines as JSON, or nothing.
 It prints nothing (exit 0) when the file is missing or the comment has no line.
-So a thread with no line gets no match and goes into the fix list.
+The listing falls back to `originalLine` for an outdated thread, so only a
+thread with neither `line` nor `originalLine` gets no match and goes into the
+fix list.
 
 - **Hit (exit 0, JSON on stdout):** first compare the thread's claim with the
   finding's `claim` and its `reason` or `waiverReason`. A nearby line is not
@@ -168,6 +170,7 @@ The reason is free text. Never put it inside a double-quoted shell string.
 Write it into a quoted heredoc and pass the body as JSON:
 
 ```bash
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 REASON=$(cat <<'EOF'
 <reason or waiverReason, copied verbatim>
 EOF
@@ -291,6 +294,7 @@ come from the Step 3c listing (`commentId`, `threadId`).
 
 ```bash
 # Reply with fix + the SAME commit hash from Step 5 for every thread addressed
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 COMMIT=$(git rev-parse --short HEAD)
 gh api repos/$OWNER/$REPO/pulls/$PR_NUMBER/comments/<id>/replies \
   --method POST \
@@ -312,6 +316,7 @@ gh api graphql -f query='
 For suggestions not applied:
 
 ```bash
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 gh api repos/$OWNER/$REPO/pulls/$PR_NUMBER/comments/<id>/replies \
   --method POST \
   --field body="Not applied: <reason>. The current approach <explanation>."
