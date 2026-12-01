@@ -613,7 +613,7 @@ test('cleanup recovery text names the files to discard, not the whole tree', () 
 
 test('cleanup force-deletes a branch only after gh reports the PR MERGED, with the override prefix', () => {
   const s = read('skills/cleanup/SKILL.md');
-  assert.ok(s.includes('gh pr view "$BRANCH" --json state -q .state'), 'cleanup must check the PR state of the branch');
+  assert.ok(s.includes('gh pr view "$BRANCH" --json state,headRefOid'), 'cleanup must check the PR state of the branch');
   assert.ok(s.includes('MERGED'), 'cleanup must branch on MERGED');
   const forced = s.split('\n').filter((l) => /branch -D/.test(l));
   assert.deepStrictEqual(forced.map((l) => l.trim()), ['ENVOY_OVERRIDE=1 git branch -D "$BRANCH"'],

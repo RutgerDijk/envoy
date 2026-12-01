@@ -200,6 +200,18 @@ test('no skill file runs worktree remove --force outside the after-yes override 
   }
 });
 
+section('Step 7: forced branch delete only when the local tip is the merged head');
+
+test('Step 7 compares the local branch tip with the merged PR headRefOid before branch -D', () => {
+  const step7 = md.slice(md.indexOf('### Step 7'), md.indexOf('### Step 8'));
+  assert.ok(/headRefOid/.test(step7), 'Step 7 must read the PR headRefOid');
+  assert.ok(/git rev-parse "refs\/heads\/\$BRANCH"/.test(step7), 'Step 7 must read the local branch tip with git rev-parse');
+  const cmp = step7.indexOf('headRefOid');
+  const force = step7.indexOf('git branch -D');
+  assert.ok(cmp !== -1 && force !== -1 && cmp < force, 'the headRefOid comparison must come before git branch -D');
+  assert.ok(/differ|does not match/i.test(step7) && /STOP/.test(step7.slice(cmp)), 'a tip that differs from headRefOid must STOP');
+});
+
 section('Summary');
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed === 0 ? 0 : 1);
