@@ -174,6 +174,32 @@ test('CLI exits 2 with the reason when an entry is not a non-empty string', () =
   assert.ok(!fs.existsSync(ledger(root)), 'no file created');
 });
 
+// append writes the whole file to a temp file and renames it over the
+// target, so a reader never sees a half-written ledger (#100 review-fix).
+test('two appends with overlapping items give no duplicate lines and leave no temp file', () => {
+  const root = tmp();
+  const { append } = load();
+  append(root, 7, [{ item: 'A', reason: 'ra' }, { item: 'B', reason: 'rb' }]);
+  const added = append(root, 7, [{ item: 'B', reason: 'rb' }, { item: 'C', reason: 'rc' }, { item: 'A', reason: 'ra' }]);
+  assert.deepStrictEqual(added, ['- #7: C — rc']);
+  const text = fs.readFileSync(ledger(root), 'utf8');
+  for (const l of ['- #7: A — ra', '- #7: B — rb', '- #7: C — rc']) {
+    assert.strictEqual(text.split('\n').filter((x) => x === l).length, 1, `${l} once:\n${text}`);
+  }
+  assert.deepStrictEqual(fs.readdirSync(path.join(root, 'docs')), ['out-of-scope.md']);
+});
+
+test('append to an existing file replaces it by rename (new inode), keeping CRLF lines as they were', () => {
+  const root = tmp();
+  fs.mkdirSync(path.join(root, 'docs'));
+  fs.writeFileSync(ledger(root), '# Out of scope\r\n- #1: A — ra\r\n');
+  const before = fs.statSync(ledger(root)).ino;
+  load().append(root, 2, [{ item: 'B', reason: 'rb' }]);
+  assert.notStrictEqual(fs.statSync(ledger(root)).ino, before, 'the target was replaced, not appended in place');
+  assert.strictEqual(fs.readFileSync(ledger(root), 'utf8'), '# Out of scope\r\n- #1: A — ra\r\n- #2: B — rb\n');
+  assert.deepStrictEqual(fs.readdirSync(path.join(root, 'docs')), ['out-of-scope.md']);
+});
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
