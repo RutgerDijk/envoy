@@ -137,7 +137,7 @@ node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" removable "$MAIN_REPO" "$
 ```
 Any non-zero exit (1: not removable, 2: bad usage or a git failure, or an unset variable): **STOP.** Do not remove anything and do not suggest a removal command; report the full output to the user.
 
-**6b. List uncommitted work and ignored files** (ignored files print as `ignored: <path>`; re-creatable copies such as `.claude/`, `.envoy/` and `node_modules/` are left out):
+**6b. List uncommitted work and ignored files** (ignored files print as `ignored: <path>`; `node_modules/`, `.envoy-tasks/` and `.claude/` files identical to the main checkout's copy are left out, but every other `.claude/` file, such as `settings.local.json`, and every `.envoy/` file left after Step 4 is listed by path):
 ```bash
 WORKTREE_PATH="<worktree path printed by Step 1>"
 : "${WORKTREE_PATH:?set WORKTREE_PATH to the path Step 1 printed}"

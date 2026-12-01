@@ -179,7 +179,9 @@ WORKTREE_PATH="$MAIN_REPO/.worktrees/<branch-name>"
 node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" removable "$MAIN_REPO" "$WORKTREE_PATH"
 
 # 2. List uncommitted work and ignored files (ignored files print as `ignored: <path>`;
-#    .claude/, .envoy/ and node_modules/ are left out; prints nothing when clean)
+#    node_modules/, .envoy-tasks/ and .claude/ files identical to the main checkout's
+#    copy are left out; other .claude/ and all .envoy/ files are listed; prints
+#    nothing when clean)
 node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" changes "$WORKTREE_PATH"
 ```
 
