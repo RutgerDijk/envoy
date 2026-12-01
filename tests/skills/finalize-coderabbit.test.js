@@ -79,7 +79,7 @@ test('no REST-only coderabbit comment-count is the sole advance signal', () => {
 });
 
 test('each poll block self-derives PR_NUMBER (separate shell invocations)', () => {
-  const defs = md.match(/PR_NUMBER=\$\(jq -r \.prNumber \.envoy\/finalize\/state\.json\)/g) || [];
+  const defs = md.match(/PR_NUMBER=\$\(jq -r '\.prNumber \/\/ empty' \.envoy\/finalize\/state\.json\)/g) || [];
   assert.ok(
     defs.length >= 2,
     `both the background wait and the re-poll block must derive PR_NUMBER in their own shell; found ${defs.length}`
