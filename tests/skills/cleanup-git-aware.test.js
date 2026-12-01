@@ -212,7 +212,7 @@ test('Step 7 compares the local branch tip with the merged PR headRefOid before 
   assert.ok(/differ|does not match/i.test(step7) && /STOP/.test(step7.slice(cmp)), 'a tip that differs from headRefOid must STOP');
 });
 
-section('Steps 6–7: fail-closed removable check; no shell variable carried across Bash calls (#100 code-review)');
+section('fail-closed removable check; no shell variable carried across Bash calls (#100 code-review)');
 
 test('Step 6a: any non-zero exit of removable stops and reports the output', () => {
   const at = cleanupStep6.indexOf(REMOVABLE_CMD);
@@ -247,23 +247,41 @@ function fencedBlocks(content) {
   return blocks;
 }
 
-const steps67 = md.slice(md.indexOf('### Step 6: Remove Worktree'), md.indexOf('### Step 8'));
+// Each Bash call starts a new shell: a block may use one of these variables
+// only when it sets it first, by a command (`X=$(...)`, Step 1 and Step 8) or
+// from a printed value (`X="<...>"`) followed by a `:?` guard (#100 code-review).
+const CARRIED = ['BRANCH', 'WORKTREE_PATH', 'MAIN_REPO', 'PR_NUMBER', 'ISSUE_NUMBER'];
 
-test('Steps 6–7: every Bash block that uses BRANCH, WORKTREE_PATH or MAIN_REPO sets and guards it', () => {
-  const blocks = fencedBlocks(steps67);
-  assert.ok(blocks.length >= 6, `expected the Step 6–7 blocks, got ${blocks.length}`);
+test('every Bash block that uses BRANCH, WORKTREE_PATH, MAIN_REPO, PR_NUMBER or ISSUE_NUMBER sets it first (and guards a printed value)', () => {
+  const blocks = fencedBlocks(md);
   let checked = 0;
-  for (const name of ['BRANCH', 'WORKTREE_PATH', 'MAIN_REPO']) {
-    for (const t of blocks.filter((b) => b.includes(`$${name}`) || b.includes(`\${${name}`))) {
+  for (const name of CARRIED) {
+    const use = new RegExp(`\\$\\{?${name}\\b(?!:\\?)`);
+    for (const t of blocks.filter((b) => use.test(b))) {
       checked++;
-      assert.ok(new RegExp(`^${name}="<[^>]+>"$`, 'm').test(t), `block must set ${name} from the value Step 1 printed:\n${t}`);
+      const firstUse = t.search(use);
+      const byCommand = t.search(new RegExp(`^${name}=\\$\\(`, 'm'));
+      if (byCommand !== -1 && byCommand < firstUse) continue;
+      const setAt = t.search(new RegExp(`^${name}="<[^>]+>"$`, 'm'));
+      assert.ok(setAt !== -1, `block must set ${name} from the value an earlier step printed:\n${t}`);
       assert.ok(t.includes(`: "\${${name}:?`), `block must guard ${name} with :?:\n${t}`);
-      const setAt = t.search(new RegExp(`^${name}=`, 'm'));
-      const firstUse = t.search(new RegExp(`\\$\\{?${name}\\b(?!:\\?)`));
-      assert.ok(setAt !== -1 && setAt < firstUse, `${name} must be set before its first use:\n${t}`);
+      assert.ok(setAt < firstUse, `${name} must be set before its first use:\n${t}`);
     }
   }
-  assert.ok(checked >= 6, `expected at least 6 variable uses checked, got ${checked}`);
+  assert.ok(checked >= 14, `expected at least 14 variable uses checked, got ${checked}`);
+});
+
+test('Step 4 sets and guards WORKTREE_PATH before git clean (an empty path would clean the current directory)', () => {
+  const step4 = md.slice(md.indexOf('### Step 4'), md.indexOf('### Step 5'));
+  const guard = step4.indexOf(': "${WORKTREE_PATH:?');
+  const clean = step4.indexOf('clean -fdx');
+  assert.ok(guard !== -1 && guard < clean, `Step 4 must guard WORKTREE_PATH before git clean:\n${step4}`);
+});
+
+test('Step 8 prints the PR and issue numbers that Steps 9 and 10 set', () => {
+  const step8 = md.slice(md.indexOf('### Step 8'), md.indexOf('### Step 9'));
+  assert.ok(/echo "[^"\n]*\$PR_NUMBER"/.test(step8), `Step 8 must echo $PR_NUMBER:\n${step8}`);
+  assert.ok(/echo "[^"\n]*\$\{?ISSUE_NUMBER/.test(step8), `Step 8 must echo the issue number:\n${step8}`);
 });
 
 section('Summary');
