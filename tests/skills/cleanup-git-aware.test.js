@@ -212,6 +212,60 @@ test('Step 7 compares the local branch tip with the merged PR headRefOid before 
   assert.ok(/differ|does not match/i.test(step7) && /STOP/.test(step7.slice(cmp)), 'a tip that differs from headRefOid must STOP');
 });
 
+section('Steps 6–7: fail-closed removable check; no shell variable carried across Bash calls (#100 code-review)');
+
+test('Step 6a: any non-zero exit of removable stops and reports the output', () => {
+  const at = cleanupStep6.indexOf(REMOVABLE_CMD);
+  const after = cleanupStep6.slice(at, cleanupStep6.indexOf('**6b.'));
+  assert.ok(/any non-zero exit/i.test(after) && /\bSTOP\b/.test(after), `6a must stop on any non-zero exit:\n${after}`);
+  assert.ok(!/^Exit 1 prints/m.test(after), '6a must not single out exit 1');
+});
+
+test('Step 1 prints BRANCH, WORKTREE_PATH and MAIN_REPO so later steps can set them', () => {
+  const step1 = md.slice(md.indexOf('### Step 1'), md.indexOf('### Step 2'));
+  for (const name of ['BRANCH', 'WORKTREE_PATH', 'MAIN_REPO']) {
+    assert.ok(new RegExp(`echo "[^"\\n]*\\$${name}"`).test(step1), `Step 1 must echo $${name}:\n${step1}`);
+  }
+});
+
+function fencedBlocks(content) {
+  const blocks = [];
+  let open = null;
+  for (const text of content.split('\n')) {
+    const m = text.match(/^\s*(`{3,}|~{3,})(.*)$/);
+    if (!open) {
+      if (m) open = [];
+      continue;
+    }
+    if (m && m[2].trim() === '') {
+      blocks.push(open.join('\n'));
+      open = null;
+      continue;
+    }
+    open.push(text);
+  }
+  return blocks;
+}
+
+const steps67 = md.slice(md.indexOf('### Step 6: Remove Worktree'), md.indexOf('### Step 8'));
+
+test('Steps 6–7: every Bash block that uses BRANCH, WORKTREE_PATH or MAIN_REPO sets and guards it', () => {
+  const blocks = fencedBlocks(steps67);
+  assert.ok(blocks.length >= 6, `expected the Step 6–7 blocks, got ${blocks.length}`);
+  let checked = 0;
+  for (const name of ['BRANCH', 'WORKTREE_PATH', 'MAIN_REPO']) {
+    for (const t of blocks.filter((b) => b.includes(`$${name}`) || b.includes(`\${${name}`))) {
+      checked++;
+      assert.ok(new RegExp(`^${name}="<[^>]+>"$`, 'm').test(t), `block must set ${name} from the value Step 1 printed:\n${t}`);
+      assert.ok(t.includes(`: "\${${name}:?`), `block must guard ${name} with :?:\n${t}`);
+      const setAt = t.search(new RegExp(`^${name}=`, 'm'));
+      const firstUse = t.search(new RegExp(`\\$\\{?${name}\\b(?!:\\?)`));
+      assert.ok(setAt !== -1 && setAt < firstUse, `${name} must be set before its first use:\n${t}`);
+    }
+  }
+  assert.ok(checked >= 6, `expected at least 6 variable uses checked, got ${checked}`);
+});
+
 section('Summary');
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed === 0 ? 0 : 1);

@@ -286,6 +286,59 @@ test('missing commitShas falls back to merge-base with main', () => {
   });
 });
 
+section('a handoff for another branch is ignored (#100 code-review)');
+
+test('a handoff whose branch is not the current branch is ignored; the merge-base fallback runs', () => {
+  withRepo(({ dir, C }) => {
+    // [C] alone is two-way; the merge-base range (B, C) is one-way, so the
+    // result shows which range was used.
+    writeHandoff(dir, handoff([C], { branch: 'other-branch' }));
+    const r = run(dir, ['--pr-body', dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    const ev = sectionText(r.stdout, 'Review evidence');
+    assert.ok(/Review handoff is for branch other-branch, not feature; ignored\./.test(ev), ev);
+    assert.ok(!/Layers:/.test(ev), `no layer evidence from a stale handoff:\n${ev}`);
+    const rev = sectionText(r.stdout, 'Reversibility');
+    assert.ok(rev.split('\n').some((l) => l.startsWith(`one-way: ${EF_MIGRATION_REASON}`)), rev);
+  });
+});
+
+test('a handoff whose branch matches the current branch is used as before', () => {
+  withRepo(({ dir, C }) => {
+    writeHandoff(dir, handoff([C], { branch: 'feature' }));
+    const r = run(dir, ['--pr-body', dir]);
+    const ev = sectionText(r.stdout, 'Review evidence');
+    assert.ok(/Layers:/.test(ev) && !/ignored/.test(ev), ev);
+    assert.ok(/^two-way$/m.test(sectionText(r.stdout, 'Reversibility')), r.stdout);
+  });
+});
+
+test('a handoff on a detached HEAD (branch cannot be read) is ignored', () => {
+  withFreshRepo(({ dir, C }) => {
+    git(dir, ['checkout', '-q', '--detach', C]);
+    writeHandoff(dir, handoff([C]));
+    const r = run(dir, ['--pr-body', dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    const ev = sectionText(r.stdout, 'Review evidence');
+    assert.ok(/Review handoff is for branch feature/.test(ev) && /ignored/.test(ev), ev);
+    assert.ok(!/Layers:/.test(ev), ev);
+  });
+});
+
+test('a handoff in a non-git directory is ignored, both sections print, exit 0', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-evidence-nogit-handoff-')));
+  try {
+    writeHandoff(dir, handoff(['abc1234']));
+    const r = run(dir, ['--pr-body', dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    const ev = sectionText(r.stdout, 'Review evidence');
+    assert.ok(/ignored/.test(ev) && !/Layers:/.test(ev), ev);
+    assert.ok(r.stdout.includes('## Reversibility'), r.stdout);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('fallback is two-way on a branch with only plain changes', () => {
   withFreshRepo(({ dir }) => {
     git(dir, ['checkout', '-q', '-b', 'feature2', 'main']);

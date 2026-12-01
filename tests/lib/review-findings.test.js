@@ -447,6 +447,17 @@ test('waive sets resolution waived with the reason on a confirmed reflex finding
   assert.strictEqual(f.waiverReason, 'accepted risk');
 });
 
+test('a waiver reason that starts with -- is stored verbatim (only --issue/--branch/--source are flags) (#100 code-review)', () => {
+  const dir = mkTmp();
+  initWith(dir, { 'code-reviewer': [reviewerFinding()] });
+  confirm(dir, 'code-reviewer-1-1', 'reflex');
+  const r = spawnSync('node', [CLI, 'waive', '.', 'code-reviewer-1-1', '--not reachable in prod'], { cwd: dir, encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, `exit ${r.status}: ${r.stdout}${r.stderr}`);
+  const f = readDoc(dir).findings[0];
+  assert.strictEqual(f.resolution, 'waived');
+  assert.strictEqual(f.waiverReason, '--not reachable in prod');
+});
+
 test('resolve sets resolution fixed with the commit on a confirmed finding', () => {
   const dir = mkTmp();
   initWith(dir, { 'code-reviewer': [reviewerFinding()] });

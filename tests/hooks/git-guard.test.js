@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * git-guard — PreToolUse[Bash] guard that blocks destructive git commands
- * (whole-tree checkout/restore, reset --hard, clean -f, push --force,
- * branch -D, stash drop/clear, worktree remove --force) even in observe mode.
+ * (whole-tree checkout/restore, reset --hard, checkout/switch --force,
+ * switch --discard-changes, clean -f, push --force, branch -D, stash
+ * drop/clear, worktree remove --force) even in observe mode.
  * ENVOY_OVERRIDE (env or inline prefix on the matching segment) lets one
  * through and logs an `override` record to .envoy/observe-log.jsonl.
  *
@@ -171,6 +172,32 @@ const BLOCKED = [
   ['git branch -d -f old', /git branch -d/],
   ['git branch -u origin/x -d -f old', /git branch -d/],
   ['git restore -s HEAD .', /name the paths/i],
+  // git switch: -f / --force / --discard-changes throw away local changes (#100 code-review)
+  ['git switch -f main', /git stash push -u/],
+  ['git switch -f', /git stash push -u/],
+  ['git switch --force main', /git stash push -u/],
+  ['git switch -fq main', /git stash push -u/],
+  ['git switch -qf main', /git stash push -u/],
+  ['git switch --discard-changes main', /git stash push -u/],
+  ['git switch -c topic -f', /git stash push -u/],
+  ['git switch -C topic --force', /git stash push -u/],
+  ['git switch --create topic --discard-changes', /git stash push -u/],
+  ['git switch main -f', /git stash push -u/],
+  // a flag before `--` still counts (#100 code-review)
+  ['git checkout -f -- src/f', /git stash push -u/],
+  // abbreviated long options: git accepts a unique prefix (#100 code-review)
+  ['git reset --har', /git stash push -u/],
+  ['git reset --hard=x', /git stash push -u/],
+  ['git checkout --forc main', /git stash push -u/],
+  ['git checkout --for main', /git stash push -u/],
+  ['git clean --forc', /git clean -n/],
+  ['git worktree remove --forc ../wt', /worktree-state\.js changes <path>/],
+  ['git push --forc', /--force-with-lease/],
+  ['git push --forc origin topic', /--force-with-lease/],
+  ['git branch --del --forc old', /git branch -d/],
+  ['git switch --disc main', /git stash push -u/],
+  ['git switch --forc main', /git stash push -u/],
+  ['git restore --staged --work .', /name the paths/i],
 ];
 
 for (const [cmd, safe] of BLOCKED) {
@@ -237,6 +264,39 @@ const ALLOWED = [
   'git branch -d --points-at -f old',
   'git restore -s -f src/file.cs',
   'git restore --source -f src/file.cs',
+  // git switch without a force flag (#100 code-review)
+  'git switch main',
+  'git switch -',
+  'git switch -c new',
+  'git switch -c -f',
+  'git switch -C -f',
+  'git switch --create -f',
+  'git switch --force-create -f',
+  'git switch --force-create topic',
+  'git switch --force-c topic',
+  'git switch --orphan -f',
+  'git switch --conflict -f main',
+  'git switch -d HEAD~1',
+  'git switch -q main',
+  'git switch -- -f',
+  // words after `--` are pathspecs, never flags (#100 code-review)
+  'git checkout -- src/f -f',
+  'git checkout main -- -f',
+  'git checkout -- src/f --force',
+  'git restore --staged -- . -W',
+  'git branch -d -- -f',
+  'git worktree remove -- -f',
+  // abbreviations of --force-with-lease / --force-if-includes are never --force (#100 code-review)
+  'git push --force-',
+  'git push --force-w',
+  'git push --force-with',
+  'git push --force-with-lease=main:abc123 origin topic',
+  'git push --force-i',
+  'git push --force-if-includes',
+  'git push --force-if-includes --force-with-lease',
+  'git push --fo',
+  'git reset --so HEAD~1',
+  'git reset --soft HEAD~1',
   '',
   'ls -la',
 ];
@@ -343,6 +403,26 @@ for (const val of ['', '0', 'false', 'FALSE', ' 0 ']) {
 
 test('stash safe form names the override, since every drop is blocked', () => {
   assert.ok(/ENVOY_OVERRIDE/.test(load().findDestructive('git stash drop').safe));
+});
+
+test('the forced switch safe form names git switch, not only git checkout (#100 code-review)', () => {
+  for (const cmd of ['git switch -f main', 'git switch --discard-changes main']) {
+    const m = load().findDestructive(cmd);
+    assert.ok(/git switch <branch>/.test(m.safe), m.safe);
+    assert.ok(/--discard-changes/.test(m.safe), m.safe);
+  }
+  assert.ok(/git checkout <branch>/.test(load().findDestructive('git checkout -f main').safe));
+});
+
+test('the hook header and Hooks.md list git switch and the abbreviation rule (#100 code-review)', () => {
+  const hook = fs.readFileSync(GIT_GUARD, 'utf8');
+  const wiki = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'wiki', 'Hooks.md'), 'utf8');
+  const header = hook.slice(0, hook.indexOf('const {'));
+  for (const [label, text] of [['hook header', header], ['wiki', wiki]]) {
+    assert.ok(/git switch/.test(text), `${label} must list git switch`);
+    assert.ok(/--discard-changes/.test(text), `${label} must list --discard-changes`);
+    assert.ok(/prefix/i.test(text), `${label} must document the abbreviated-option (prefix) rule`);
+  }
 });
 
 test('reset safe form does not send the reader back to reset', () => {

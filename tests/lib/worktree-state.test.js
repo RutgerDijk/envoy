@@ -327,12 +327,24 @@ function ignore(wt, lines) {
   git(wt, ['commit', '-q', '-m', 'ignore']);
 }
 
+/**
+ * Re-creatable tool copies: .envoy-tasks/, .envoy-scratchpad.json,
+ * node_modules/ at any depth, and .claude/ files byte-identical to the main
+ * checkout's (what `cp -r .claude` copied in). .envoy/ is moved, not copied,
+ * so it is not made here (#100 code-review).
+ */
 function makeToolCopies(wt) {
-  for (const d of ['.claude', '.envoy', '.envoy-tasks', 'node_modules/pkg', 'sub/node_modules/pkg']) {
+  for (const d of ['.envoy-tasks', 'node_modules/pkg', 'sub/node_modules/pkg']) {
     fs.mkdirSync(path.join(wt, d), { recursive: true });
     fs.writeFileSync(path.join(wt, d, 'f'), 'x');
   }
   fs.writeFileSync(path.join(wt, '.envoy-scratchpad.json'), '{}');
+  const main = path.resolve(wt, '..', '..');
+  for (const root of [main, wt]) {
+    fs.mkdirSync(path.join(root, '.claude', 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.claude', 'settings.json'), '{"same":true}\n');
+    fs.writeFileSync(path.join(root, '.claude', 'agents', 'a.md'), 'same\n');
+  }
 }
 
 const TOOL_IGNORES = ['.env', '.claude/', '.envoy/', '.envoy-tasks/', '.envoy-scratchpad.json', 'node_modules/'];
@@ -353,7 +365,52 @@ test('an ignored .env is listed', () => {
   }
 });
 
-test('only re-creatable tool copies ignored (.claude/, .envoy*, node_modules/) -> empty', () => {
+test('a .claude/ file that is not a copy of the main checkout is listed by path (#100 code-review)', () => {
+  const { root, repo, wt } = makeRepoWithWorktree();
+  try {
+    ignore(wt, TOOL_IGNORES);
+    makeToolCopies(wt);
+    // settings.local.json: in the worktree only; settings.json: edited after the copy.
+    fs.writeFileSync(path.join(wt, '.claude', 'settings.local.json'), '{"permissions":{}}\n');
+    fs.writeFileSync(path.join(wt, '.claude', 'agents', 'a.md'), 'edited in the worktree\n');
+    assert.ok(fs.existsSync(path.join(repo, '.claude', 'agents', 'a.md')));
+    assert.deepStrictEqual(
+      worktreeState.ignoredFiles(wt).sort(),
+      ['.claude/agents/a.md', '.claude/settings.local.json']
+    );
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('files under .envoy/ are listed by path (moved there, never copied) (#100 code-review)', () => {
+  const { root, wt } = makeRepoWithWorktree();
+  try {
+    ignore(wt, TOOL_IGNORES);
+    makeToolCopies(wt);
+    fs.mkdirSync(path.join(wt, '.envoy', 'review'), { recursive: true });
+    fs.writeFileSync(path.join(wt, '.envoy', 'review', 'findings.json'), '{}\n');
+    assert.deepStrictEqual(worktreeState.ignoredFiles(wt), ['.envoy/review/findings.json']);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('the CLI prints a non-copy .claude/settings.local.json as an ignored: line (#100 code-review)', () => {
+  const { root, wt } = makeRepoWithWorktree();
+  try {
+    ignore(wt, TOOL_IGNORES);
+    makeToolCopies(wt);
+    fs.writeFileSync(path.join(wt, '.claude', 'settings.local.json'), '{}\n');
+    const r = runCli(['changes', wt]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(r.stdout.split('\n').filter(Boolean), ['ignored: .claude/settings.local.json']);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('only re-creatable tool copies ignored (.claude/ copies, .envoy-tasks/, scratchpad, node_modules/) -> empty', () => {
   const { root, wt } = makeRepoWithWorktree();
   try {
     ignore(wt, TOOL_IGNORES);
