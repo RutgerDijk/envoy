@@ -50,7 +50,7 @@ const GIT_GLOBAL_ARG_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--
 // Per guarded subcommand: options that consume the next word as their value
 // (from `git <sub> -h`). Options whose value is optional (branch --contains,
 // --merged) are left out, so a following -f still counts as a flag.
-const SUB_ARG_OPTS = {
+const SUB_ARG_OPTS = new Map(Object.entries({
   checkout: new Set(['-b', '-B', '--orphan', '--conflict', '--pathspec-from-file', '-U', '--unified', '--inter-hunk-context']),
   restore: new Set(['-s', '--source', '--conflict', '--pathspec-from-file', '-U', '--unified', '--inter-hunk-context']),
   clean: new Set(['-e', '--exclude']),
@@ -58,7 +58,7 @@ const SUB_ARG_OPTS = {
   branch: new Set(['-u', '--set-upstream-to', '--sort', '--format', '--points-at']),
   stash: new Set(['-m', '--message', '--pathspec-from-file']),
   worktree: new Set(),
-};
+}));
 
 const SAFE = {
   reset: 'save the work instead: `git stash push -u -m "<tag>"` (restore with `git stash apply <sha>`) or a WIP commit',
@@ -103,18 +103,18 @@ function gitSubcommand(cmdWords) {
   return { sub: cmdWords[k], args: cmdWords.slice(k + 1) };
 }
 
-/** Positional (non-option) words; words after `--` are always positional. */
-function positionals(args, argOpts = new Set()) {
+/**
+ * Positional (non-option) words; words after `--` are always positional.
+ * Option values are already dropped by dropOptionValues().
+ */
+function positionals(args) {
   const out = [];
   let afterDashDash = false;
   for (let k = 0; k < args.length; k++) {
     const a = args[k];
     if (afterDashDash) { out.push(a); continue; }
     if (a === '--') { afterDashDash = true; continue; }
-    if (a.startsWith('-') && a !== '-') {
-      if (argOpts.has(a)) k++;
-      continue;
-    }
+    if (a.startsWith('-') && a !== '-') continue;
     out.push(a);
   }
   return out;
@@ -140,7 +140,7 @@ function hasWholeTree(args) {
 
 /** Rule name for a destructive git invocation, or null. */
 function classify(sub, rawArgs) {
-  const argOpts = SUB_ARG_OPTS[sub] || new Set();
+  const argOpts = SUB_ARG_OPTS.get(sub) || new Set();
   const args = dropOptionValues(rawArgs, argOpts);
   switch (sub) {
     case 'reset':
