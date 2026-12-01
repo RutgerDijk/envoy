@@ -30,6 +30,13 @@ allowed-tools:
 - [ ] Step 14: Spec compliance sweep (`steps/verify.md`)
 - [ ] Step 15: Handoff to review (`steps/handoff.md`)
 
+**Plugin root:** `${CLAUDE_SKILL_DIR}/../..`
+
+Claude Code fills in that path only in this file. Step files get no
+substitution, and the Bash tool sets neither `CLAUDE_SKILL_DIR` nor
+`CLAUDE_PLUGIN_ROOT`. Where they say `<plugin root from SKILL.md>`, write
+this absolute path in; their shell blocks set it as `ENVOY_ROOT`.
+
 # Pickup Issue
 
 ## Overview

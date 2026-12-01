@@ -12,6 +12,9 @@ echo "PR: $PR_URL"
 Run envoy:verification with evidence:
 
 ```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
 # Tests
 dotnet test
 npm test
@@ -35,7 +38,7 @@ fi
 
 # Zero unresolved PR conversations — one snapshot source (all-author unresolved
 # review threads) shared with CodeRabbit polling.
-PR_STATUS="node ${CLAUDE_SKILL_DIR}/../../lib/pr-status.js"
+PR_STATUS="node $ENVOY_ROOT/lib/pr-status.js"
 # Probe is non-fatal: a pr-status failure must not abort the step under set -e/pipefail.
 SNAP=$($PR_STATUS "$PR_NUMBER" 2>/dev/null || true)
 # A missing snapshot (status probe failed) is NOT proof of zero unresolved

@@ -31,6 +31,13 @@ allowed-tools:
 - [ ] Steps 9, 11: Final verification and ship report (`steps/verify.md`)
 - [ ] Step 10: Wiki sync if `docs/wiki/` changed (`steps/wiki.md`)
 
+**Plugin root:** `${CLAUDE_SKILL_DIR}/../..`
+
+Claude Code fills in that path only in this file. Step files get no
+substitution, and the Bash tool sets neither `CLAUDE_SKILL_DIR` nor
+`CLAUDE_PLUGIN_ROOT`. Where they say `<plugin root from SKILL.md>`, write
+this absolute path in; their shell blocks set it as `ENVOY_ROOT`.
+
 # Finalize
 
 ## Overview

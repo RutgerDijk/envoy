@@ -37,10 +37,13 @@ foreground. Run this as ONE Bash call with `run_in_background: true`. The
 session stays free, and Claude is re-invoked when the poller exits:
 
 ```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
 # Run with run_in_background: true. Claude is re-invoked when it exits.
 PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
 RETRIGGER_COUNT=$(jq -r '.retriggerCount // 0' .envoy/finalize/state.json 2>/dev/null || echo 0)
-node ${CLAUDE_SKILL_DIR}/../../lib/pr-poll.js "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT"
+node "$ENVOY_ROOT/lib/pr-poll.js" "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT"
 ```
 
 The poller owns the backoff table (probes at 2, 4, 8, 14 and 22 min; 1320s default
@@ -125,12 +128,15 @@ it enumerates every finding addressed, with its thread URL for CodeRabbit findin
 mapping between "what changed" and "which thread it resolves" survives in git history.
 
 ```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
 git add <all changed files for this cycle>
 COMMIT_MSG=$(node -e '
-  const { buildCommitMessage } = require("${CLAUDE_SKILL_DIR}/../../lib/remediation-cycle.js");
+  const { buildCommitMessage } = require(process.argv[1] + "/lib/remediation-cycle.js");
   const findings = JSON.parse(process.env.FINDINGS_JSON);
   console.log(buildCommitMessage(findings));
-')
+' "$ENVOY_ROOT")
 git commit -m "$COMMIT_MSG"
 ```
 
@@ -153,12 +159,15 @@ caught drift present at finalize's start; re-run the SAME check here, every
 cycle, right before pushing:
 
 ```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
 node -e '
-  const { computeDrift } = require("${CLAUDE_SKILL_DIR}/../../lib/main-drift.js");
+  const { computeDrift } = require(process.argv[1] + "/lib/main-drift.js");
   const result = computeDrift(process.cwd());
   console.log(result.message);
   if (result.hasDrift) console.log("__ENVOY_MAIN_DRIFT__");
-'
+' "$ENVOY_ROOT"
 ```
 
 **If `__ENVOY_MAIN_DRIFT__` printed, stop before pushing and present the
@@ -227,14 +236,17 @@ triggers exactly one new CI run. Check both.
 A settled review — not rate-limited AND zero unresolved CodeRabbit threads — must be confirmed 3 consecutive times before the loop stops; a single check could miss threads still being posted. Output `ENVOY_LOOP_COMPLETE` on each settled check; reset the counter when threads remain unresolved (or the status is rate-limited/unavailable).
 
 Space the confirmations. Before each check below, wait with one background
-`node ${CLAUDE_SKILL_DIR}/../../lib/pr-poll.js "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT" --deadline 180`
+`node "<plugin root from SKILL.md>/lib/pr-poll.js" "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT" --deadline 180`
 call (`run_in_background: true`; the short deadline keeps a missing CodeRabbit from holding it for 22 minutes; derive `PR_NUMBER` and `RETRIGGER_COUNT` from state.json as in Step 3a).
 That call is only the spacing. Whatever it returns, run the check below next. Never wait in the foreground.
 
 ```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
 # Each step is a separate shell invocation — re-derive PR_NUMBER and PR_STATUS here.
 PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
-PR_STATUS="node ${CLAUDE_SKILL_DIR}/../../lib/pr-status.js"
+PR_STATUS="node $ENVOY_ROOT/lib/pr-status.js"
 # Probe is non-fatal: a pr-status failure must not abort the step under set -e/pipefail.
 SNAP=$($PR_STATUS "$PR_NUMBER" 2>/dev/null || true)
 

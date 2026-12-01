@@ -35,10 +35,12 @@ Each domain is independent - fixing UserService doesn't affect component tests.
 
 ### 2. Initialize Scratchpad
 
-Before dispatching agents, create a shared scratchpad for coordination:
+Before dispatching agents, create a shared scratchpad for coordination.
+In every `require` below, replace `<plugin root from SKILL.md>` with the
+absolute Plugin root that envoy-authoring's SKILL.md shows:
 
 ```javascript
-const scratchpad = require('${CLAUDE_SKILL_DIR}/../../lib/agent-scratchpad');
+const scratchpad = require('<plugin root from SKILL.md>/lib/agent-scratchpad');
 const pad = scratchpad.createEmpty();
 // Register each agent with their scope
 scratchpad.registerAgent(pad, 'agent-backend', 'Fix UserService', ['backend/']);
@@ -52,7 +54,7 @@ scratchpad.save(pad);
 Use `lib/context-budget.js` to right-size each agent's prompt:
 
 ```javascript
-const { classifyComplexity, buildAgentPrompt, checkBudget } = require('${CLAUDE_SKILL_DIR}/../../lib/context-budget');
+const { classifyComplexity, buildAgentPrompt, checkBudget } = require('<plugin root from SKILL.md>/lib/context-budget');
 
 const tier = classifyComplexity({
   filesChanged: 2,
@@ -109,7 +111,7 @@ Include scratchpad instructions in each prompt:
 If you discover something that affects other agents' work (shared utility
 changes, new dependencies, interface changes), write it to .envoy-scratchpad.json:
 
-const scratchpad = require('${CLAUDE_SKILL_DIR}/../../lib/agent-scratchpad');
+const scratchpad = require('<plugin root from SKILL.md>/lib/agent-scratchpad');
 const pad = scratchpad.load();
 scratchpad.post(pad, '<your-agent-id>', 'discovery', '<what you found>', ['affected/file.ts']);
 scratchpad.save(pad);
@@ -179,4 +181,4 @@ const prompt = buildAgentPrompt({
 - Check scratchpad for conflicts before integrating
 - Run `envoy:review` on combined changes
 - Use `envoy:verification` before claiming complete
-- Clear scratchpad: `require('${CLAUDE_SKILL_DIR}/../../lib/agent-scratchpad').clear()`
+- Clear scratchpad: `require('<plugin root from SKILL.md>/lib/agent-scratchpad').clear()`

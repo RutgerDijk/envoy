@@ -13,8 +13,11 @@ Invoke `envoy:visual-review` for Chrome DevTools verification.
    envoy is a generic plugin and must not hard-code a dotnet or vite port:
 
    ```bash
+   ENVOY_ROOT="<plugin root from SKILL.md>"
+   : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+   case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
    node -e "
-   const { resolveUrl, isAlreadyRunning } = require('${CLAUDE_SKILL_DIR}/../../lib/dev-server');
+   const { resolveUrl, isAlreadyRunning } = require('$ENVOY_ROOT/lib/dev-server');
    const url = resolveUrl(process.cwd());
    if (!url) { console.log('NO_URL'); process.exit(0); }
    console.log(url + ': ' + (isAlreadyRunning(url) ? 'OK' : 'DOWN'));

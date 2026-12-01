@@ -12,6 +12,13 @@ when_to_use:
 
 # Envoy Authoring
 
+**Plugin root:** `${CLAUDE_SKILL_DIR}/../..`
+
+Claude Code fills in that path only in this file. Step files get no
+substitution, and the Bash tool sets neither `CLAUDE_SKILL_DIR` nor
+`CLAUDE_PLUGIN_ROOT`. Where they say `<plugin root from SKILL.md>`, write
+this absolute path in; their shell blocks set it as `ENVOY_ROOT`.
+
 ## Overview
 
 Single entry point for the "build and validate Envoy" concerns: searching

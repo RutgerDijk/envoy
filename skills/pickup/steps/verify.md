@@ -37,7 +37,7 @@ const handoff = {
 fs.mkdirSync('.envoy/pickup', { recursive: true });
 fs.writeFileSync('.envoy/pickup/handoff-to-review.json', JSON.stringify(handoff, null, 2));
 
-require('${CLAUDE_SKILL_DIR}/../../lib/ledger').appendEvent(process.cwd(), { type: 'handoff-written', from: 'pickup', to: 'review' });
+require('<plugin root from SKILL.md>/lib/ledger').appendEvent(process.cwd(), { type: 'handoff-written', from: 'pickup', to: 'review' });
 ```
 
 Review preflight will read this file and fail fatal if it's missing, so skipping this write blocks the pipeline.
@@ -68,7 +68,10 @@ Next steps:
 Update session state (`.envoy/pickup/session.json`, schema-validated on save) with next steps:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}/lib/session-state.js" next-steps "Run envoy:review" "Run envoy:finalize"
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+node "$ENVOY_ROOT/lib/session-state.js" next-steps "Run envoy:review" "Run envoy:finalize"
 ```
 
 The file is removed by `/envoy:cleanup` (`git clean -fdx -- .envoy`) when the worktree is torn down; finalize does not touch it.

@@ -34,6 +34,13 @@ model: opus
 - [ ] Layer 2: Visual review (`layers/visual.md`)
 - [ ] Layer 3: Documentation (`layers/docs.md`)
 
+**Plugin root:** `${CLAUDE_SKILL_DIR}/../..`
+
+Claude Code fills in that path only in this file. Layer files get no
+substitution, and the Bash tool sets neither `CLAUDE_SKILL_DIR` nor
+`CLAUDE_PLUGIN_ROOT`. Where they say `<plugin root from SKILL.md>`, write
+this absolute path in; their shell blocks set it as `ENVOY_ROOT`.
+
 # Multi-Layer Code Review
 
 ## Overview

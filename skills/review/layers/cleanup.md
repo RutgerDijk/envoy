@@ -13,10 +13,11 @@ hardcode a stack-specific command:
 
 ```javascript
 // Envoy is a plugin: at review time CWD is the CONSUMER repo, which has no
-// lib/. Resolve against the plugin's own install dir via ${CLAUDE_SKILL_DIR}
-// (this skill's directory) — never a CWD-relative require (code-review
-// fix: MODULE_NOT_FOUND in any consumer repo).
-const { resolveTestCommands } = require('${CLAUDE_SKILL_DIR}/../../lib/test-commands');
+// lib/. Resolve against the plugin's own install dir: write in the absolute
+// Plugin root that review's SKILL.md shows (a layer file gets no variable
+// substitution) — never a CWD-relative require (code-review fix:
+// MODULE_NOT_FOUND in any consumer repo).
+const { resolveTestCommands } = require('<plugin root from SKILL.md>/lib/test-commands');
 const testCommands = resolveTestCommands(process.cwd());
 // .full mirrors only the FIRST detected stack (commands[0]) — a multi-stack
 // repo (e.g. dotnet + Playwright) needs every entry re-run, not just one

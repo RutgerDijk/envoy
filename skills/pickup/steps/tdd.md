@@ -7,7 +7,10 @@ Session state lives in `.envoy/pickup/session.json` (schema `lib/schemas/session
 Update the file only through the `lib/session-state.js` CLI. Run from the worktree root — it sets the branch from git and reconciles the tasks with `.envoy-tasks/<issue>.json` again:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}/lib/session-state.js" sync
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+node "$ENVOY_ROOT/lib/session-state.js" sync
 ```
 
 During the execute loop, record progress the same way (`task <id> <pending|in_progress|done|blocked> [summary]`, `decision <note>`). Exit 1 means the file is corrupt or schema-invalid: stop and surface the error rather than recreating the file. Exit 64 is a usage error.
@@ -88,7 +91,10 @@ the shared scratchpad FIRST, from the worktree root, before dispatching
 any implementer — excluding the tasks Step 12 moved to batch:
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/preflight.js --init-scratchpad --exclude '<batched-id>,<batched-id>'
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*) echo "ENVOY_ROOT not filled in" >&2; exit 1;; esac
+node "$ENVOY_ROOT/skills/pickup/preflight.js" --init-scratchpad --exclude '<batched-id>,<batched-id>'
 ```
 
 (omit `--exclude` when nothing was batched). It initializes unconditionally
@@ -124,7 +130,7 @@ fatal there):
    narrowest command yourself" instruction when not; never default to
    the full suite. Assemble the prompt with `buildAgentPrompt` — write
    the sections as params (mapping in `prompts.md`) and run
-   `node ${CLAUDE_SKILL_DIR}/../../lib/context-budget.js build <params.json> --tier <tier> --task <id> --issue <n>`
+   `node "<plugin root from SKILL.md>/lib/context-budget.js" build <params.json> --tier <tier> --task <id> --issue <n>`
    with the task's tier from preflight's `### Complexity` table. It runs
    `checkBudget` (Iron Laws excluded as fixed overhead); over budget, it
    trims Reference first, then Context, and records the trim in the
