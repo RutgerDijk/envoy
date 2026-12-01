@@ -124,8 +124,13 @@ git -C "$WORKTREE_PATH" status --porcelain --ignored -- .envoy .envoy-session.js
 If `docs/wiki/` was changed on the branch, sync to the GitHub wiki:
 
 ```bash
-# Check if docs/wiki/ was changed on this branch
-WIKI_CHANGED=$(git diff main...HEAD --name-only | grep "^docs/wiki/" | wc -l | tr -d ' ')
+WORKTREE_PATH="<worktree path printed by Step 1>"
+: "${WORKTREE_PATH:?set WORKTREE_PATH to the path Step 1 printed}"
+case "$WORKTREE_PATH" in '<'*) echo "WORKTREE_PATH not filled in" >&2; exit 1;; esac
+
+# Check if docs/wiki/ was changed on this branch. Read the diff in the
+# worktree (its HEAD is the feature branch), not in the current directory.
+WIKI_CHANGED=$(git -C "$WORKTREE_PATH" diff --name-only main...HEAD -- docs/wiki | wc -l | tr -d ' ')
 if [ "$WIKI_CHANGED" -gt 0 ]; then
   # Run wiki sync from within the worktree before removing it
   /envoy:wiki-sync
