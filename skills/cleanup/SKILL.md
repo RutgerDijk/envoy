@@ -63,13 +63,14 @@ echo "Worktree: $WORKTREE_PATH"
 echo "Main repo: $MAIN_REPO"
 ```
 
-Each Bash call starts a new shell, so these variables do not carry over. From Step 2 on the session is in the main repo, where `pwd` and `git branch --show-current` give other values: every later block sets the variables it uses from the values printed here (and the PR and issue numbers from Step 8), and guards them with `:?`, so an unset value stops the block instead of running a command on the wrong path.
+Each Bash call starts a new shell, so these variables do not carry over, and a sub-agent's working directory is reset on every call, so a `cd` does not carry over either. Every later block sets the variables it uses from the values printed here (and the PR and issue numbers from Step 8). After each `:?` guard (an empty value), a `case` line rejects a placeholder that was never filled in (a value that starts with `<`). Each block that runs `git` or `gh` in the main repo starts with `cd "$MAIN_REPO" || exit 1`. So a missing value stops the block instead of running a command on the wrong path.
 
 ### Step 2: Switch to Main Repository
 
 ```bash
 MAIN_REPO="<main repo printed by Step 1>"
 : "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+case "$MAIN_REPO" in '<'*) echo "MAIN_REPO not filled in" >&2; exit 1;; esac
 cd "$MAIN_REPO" || exit 1
 
 # Reset the terminal tab title so it doesn't keep showing a stale
@@ -81,6 +82,10 @@ cd "$MAIN_REPO" || exit 1
 ### Step 3: Update Main Branch
 
 ```bash
+MAIN_REPO="<main repo printed by Step 1>"
+: "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+case "$MAIN_REPO" in '<'*) echo "MAIN_REPO not filled in" >&2; exit 1;; esac
+cd "$MAIN_REPO" || exit 1
 git checkout main
 git pull origin main
 ```
@@ -92,6 +97,7 @@ Read the finalize state (if present) to recover the branch / PR before the workt
 ```bash
 WORKTREE_PATH="<worktree path printed by Step 1>"
 : "${WORKTREE_PATH:?set WORKTREE_PATH to the path Step 1 printed}"
+case "$WORKTREE_PATH" in '<'*) echo "WORKTREE_PATH not filled in" >&2; exit 1;; esac
 
 # Recover branch + PR info from .envoy/finalize/state.json if available
 if [ -f "$WORKTREE_PATH/.envoy/finalize/state.json" ]; then
@@ -136,8 +142,10 @@ A forced worktree removal deletes untracked and modified files without a word, a
 ```bash
 MAIN_REPO="<main repo printed by Step 1>"
 : "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+case "$MAIN_REPO" in '<'*) echo "MAIN_REPO not filled in" >&2; exit 1;; esac
 WORKTREE_PATH="<worktree path printed by Step 1>"
 : "${WORKTREE_PATH:?set WORKTREE_PATH to the path Step 1 printed}"
+case "$WORKTREE_PATH" in '<'*) echo "WORKTREE_PATH not filled in" >&2; exit 1;; esac
 node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" removable "$MAIN_REPO" "$WORKTREE_PATH"
 ```
 Any non-zero exit (1: not removable, 2: bad usage or a git failure, or an unset variable): **STOP.** Do not remove anything and do not suggest a removal command; report the full output to the user.
@@ -146,14 +154,20 @@ Any non-zero exit (1: not removable, 2: bad usage or a git failure, or an unset 
 ```bash
 WORKTREE_PATH="<worktree path printed by Step 1>"
 : "${WORKTREE_PATH:?set WORKTREE_PATH to the path Step 1 printed}"
+case "$WORKTREE_PATH" in '<'*) echo "WORKTREE_PATH not filled in" >&2; exit 1;; esac
 node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" changes "$WORKTREE_PATH"
 ```
 A non-zero exit means git could not read the worktree: **STOP** and report the error.
 
 **6c. Clean worktree (empty output):** remove it without `--force`:
 ```bash
+MAIN_REPO="<main repo printed by Step 1>"
+: "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+case "$MAIN_REPO" in '<'*) echo "MAIN_REPO not filled in" >&2; exit 1;; esac
+cd "$MAIN_REPO" || exit 1
 WORKTREE_PATH="<worktree path printed by Step 1>"
 : "${WORKTREE_PATH:?set WORKTREE_PATH to the path Step 1 printed}"
+case "$WORKTREE_PATH" in '<'*) echo "WORKTREE_PATH not filled in" >&2; exit 1;; esac
 git worktree remove "$WORKTREE_PATH"
 ```
 A non-zero exit (locked worktree, submodule, a file changed since 6b): **STOP** and report the git error. Never escalate to `--force` on your own, and do not continue to Step 7 — do not delete the branch.
@@ -163,8 +177,13 @@ A non-zero exit (locked worktree, submodule, a file changed since 6b): **STOP** 
 - **No** (or any answer other than an explicit yes): do not remove the worktree. **STOP cleanup here** — do not run Steps 7–10 (the branch is still checked out in the kept worktree). Tell the user to commit or move the files, then re-run cleanup.
 - **Yes:** only after the user says yes, force the removal. The git guard blocks a forced worktree removal; `ENVOY_OVERRIDE=1` is used here only because the user said yes to the list above:
 ```bash
+MAIN_REPO="<main repo printed by Step 1>"
+: "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+case "$MAIN_REPO" in '<'*) echo "MAIN_REPO not filled in" >&2; exit 1;; esac
+cd "$MAIN_REPO" || exit 1
 WORKTREE_PATH="<worktree path printed by Step 1>"
 : "${WORKTREE_PATH:?set WORKTREE_PATH to the path Step 1 printed}"
+case "$WORKTREE_PATH" in '<'*) echo "WORKTREE_PATH not filled in" >&2; exit 1;; esac
 ENVOY_OVERRIDE=1 git worktree remove --force "$WORKTREE_PATH"
 ```
 
@@ -172,23 +191,38 @@ ENVOY_OVERRIDE=1 git worktree remove --force "$WORKTREE_PATH"
 
 **Local branch:**
 ```bash
+MAIN_REPO="<main repo printed by Step 1>"
+: "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+case "$MAIN_REPO" in '<'*) echo "MAIN_REPO not filled in" >&2; exit 1;; esac
+cd "$MAIN_REPO" || exit 1
 BRANCH="<branch printed by Step 1>"
 : "${BRANCH:?set BRANCH to the branch Step 1 printed}"
+case "$BRANCH" in '<'*) echo "BRANCH not filled in" >&2; exit 1;; esac
 git branch -d "$BRANCH"
 ```
 
 **If `git branch -d` fails** (a squash or rebase merge leaves the branch "not fully merged" to git), check whether GitHub merged its PR, and which commit it merged:
 ```bash
+MAIN_REPO="<main repo printed by Step 1>"
+: "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+case "$MAIN_REPO" in '<'*) echo "MAIN_REPO not filled in" >&2; exit 1;; esac
+cd "$MAIN_REPO" || exit 1
 BRANCH="<branch printed by Step 1>"
 : "${BRANCH:?set BRANCH to the branch Step 1 printed}"
+case "$BRANCH" in '<'*) echo "BRANCH not filled in" >&2; exit 1;; esac
 gh pr view "$BRANCH" --json state,headRefOid -q '.state + " " + .headRefOid'
 git rev-parse "refs/heads/$BRANCH"
 ```
 `MERGED` describes the PR, not the local branch: commits added after the merge are not on main.
 - **`MERGED` and the local tip equals `headRefOid`:** the work is on main, so force the delete. The git guard blocks a forced branch delete; the inline override is used only because GitHub reports this exact commit merged, and its override record is the audit line:
 ```bash
+MAIN_REPO="<main repo printed by Step 1>"
+: "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+case "$MAIN_REPO" in '<'*) echo "MAIN_REPO not filled in" >&2; exit 1;; esac
+cd "$MAIN_REPO" || exit 1
 BRANCH="<branch printed by Step 1>"
 : "${BRANCH:?set BRANCH to the branch Step 1 printed}"
+case "$BRANCH" in '<'*) echo "BRANCH not filled in" >&2; exit 1;; esac
 ENVOY_OVERRIDE=1 git branch -D "$BRANCH"
 ```
 - **`MERGED` but the local tip differs from `headRefOid`** (commits added after the merge), **or either command fails:** **STOP.** Do not delete the branch. Report the commits that are not in the PR (`git log --oneline <headRefOid>..refs/heads/$BRANCH`) and ask the user through `AskUserQuestion`.
@@ -196,8 +230,13 @@ ENVOY_OVERRIDE=1 git branch -D "$BRANCH"
 
 **Remote branch (if not auto-deleted by GitHub):**
 ```bash
+MAIN_REPO="<main repo printed by Step 1>"
+: "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+case "$MAIN_REPO" in '<'*) echo "MAIN_REPO not filled in" >&2; exit 1;; esac
+cd "$MAIN_REPO" || exit 1
 BRANCH="<branch printed by Step 1>"
 : "${BRANCH:?set BRANCH to the branch Step 1 printed}"
+case "$BRANCH" in '<'*) echo "BRANCH not filled in" >&2; exit 1;; esac
 git push origin --delete "$BRANCH"
 ```
 
@@ -206,35 +245,50 @@ git push origin --delete "$BRANCH"
 Remove the workflow label from the linked issue:
 
 ```bash
+MAIN_REPO="<main repo printed by Step 1>"
+: "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+case "$MAIN_REPO" in '<'*) echo "MAIN_REPO not filled in" >&2; exit 1;; esac
+cd "$MAIN_REPO" || exit 1
 BRANCH="<branch printed by Step 1>"
 : "${BRANCH:?set BRANCH to the branch Step 1 printed}"
+case "$BRANCH" in '<'*) echo "BRANCH not filled in" >&2; exit 1;; esac
 
 # Get the PR number for this branch
 PR_NUMBER=$(gh pr list --head "$BRANCH" --state merged --json number --jq '.[0].number')
-echo "PR: $PR_NUMBER"
-
-# Get the linked issue number from the PR body
-ISSUE_NUMBER=$(gh pr view "$PR_NUMBER" --json body --jq '.body' | grep -oE 'Closes #[0-9]+|Fixes #[0-9]+|Resolves #[0-9]+' | grep -oE '[0-9]+' | head -1)
-echo "Issue: ${ISSUE_NUMBER:-none}"
-
-if [ -n "$ISSUE_NUMBER" ]; then
-  gh issue edit "$ISSUE_NUMBER" --remove-label "in progress" 2>/dev/null || true
+if [ -z "$PR_NUMBER" ]; then
+  echo "PR: none"
+  echo "Issue: none"
+  echo "⚠ No merged PR found for $BRANCH"
 else
-  echo "⚠ No linked issue found in PR"
+  echo "PR: $PR_NUMBER"
+  # Get the linked issue number from the PR body
+  ISSUE_NUMBER=$(gh pr view "$PR_NUMBER" --json body --jq '.body' | grep -oE 'Closes #[0-9]+|Fixes #[0-9]+|Resolves #[0-9]+' | grep -oE '[0-9]+' | head -1)
+  echo "Issue: ${ISSUE_NUMBER:-none}"
+  if [ -n "$ISSUE_NUMBER" ]; then
+    gh issue edit "$ISSUE_NUMBER" --remove-label "in progress" 2>/dev/null || true
+  else
+    echo "⚠ No linked issue found in PR"
+  fi
 fi
 ```
 
-If Step 8 printed `Issue: none`, skip Step 9 and the issue check in Step 10.
+If Step 8 printed `Issue: none` (no merged PR, or no linked issue), skip Step 9 and the issue check in Step 10.
 
 ### Step 9: Close Linked Issue
 
 Close the GitHub issue linked to this PR (only when Step 8 printed an issue number):
 
 ```bash
+MAIN_REPO="<main repo printed by Step 1>"
+: "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+case "$MAIN_REPO" in '<'*) echo "MAIN_REPO not filled in" >&2; exit 1;; esac
+cd "$MAIN_REPO" || exit 1
 PR_NUMBER="<PR number printed by Step 8>"
 : "${PR_NUMBER:?set PR_NUMBER to the number Step 8 printed}"
+case "$PR_NUMBER" in '<'*) echo "PR_NUMBER not filled in" >&2; exit 1;; esac
 ISSUE_NUMBER="<issue number printed by Step 8>"
 : "${ISSUE_NUMBER:?set ISSUE_NUMBER to the number Step 8 printed}"
+case "$ISSUE_NUMBER" in '<'*) echo "ISSUE_NUMBER not filled in" >&2; exit 1;; esac
 
 # Close the issue if not already closed
 ISSUE_STATE=$(gh issue view "$ISSUE_NUMBER" --json state --jq '.state')
@@ -249,8 +303,13 @@ fi
 ### Step 10: Verify Cleanup
 
 ```bash
+MAIN_REPO="<main repo printed by Step 1>"
+: "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+case "$MAIN_REPO" in '<'*) echo "MAIN_REPO not filled in" >&2; exit 1;; esac
+cd "$MAIN_REPO" || exit 1
 BRANCH="<branch printed by Step 1>"
 : "${BRANCH:?set BRANCH to the branch Step 1 printed}"
+case "$BRANCH" in '<'*) echo "BRANCH not filled in" >&2; exit 1;; esac
 
 # Worktree removed
 git worktree list
@@ -266,8 +325,13 @@ git branch -a | grep "$BRANCH"
 
 Issue closed (only when Step 8 printed an issue number):
 ```bash
+MAIN_REPO="<main repo printed by Step 1>"
+: "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+case "$MAIN_REPO" in '<'*) echo "MAIN_REPO not filled in" >&2; exit 1;; esac
+cd "$MAIN_REPO" || exit 1
 ISSUE_NUMBER="<issue number printed by Step 8>"
 : "${ISSUE_NUMBER:?set ISSUE_NUMBER to the number Step 8 printed}"
+case "$ISSUE_NUMBER" in '<'*) echo "ISSUE_NUMBER not filled in" >&2; exit 1;; esac
 gh issue view "$ISSUE_NUMBER" --json state --jq '.state'
 # Should show: CLOSED
 ```
