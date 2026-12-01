@@ -58,7 +58,12 @@ This is a cleanup operation. Mistakes here mean lost work. Execute exactly.
 BRANCH=$(git branch --show-current)
 WORKTREE_PATH=$(pwd)
 MAIN_REPO=$(git worktree list --porcelain | sed -n 's/^worktree //p' | head -n 1)
+echo "Branch: $BRANCH"
+echo "Worktree: $WORKTREE_PATH"
+echo "Main repo: $MAIN_REPO"
 ```
+
+Each Bash call starts a new shell, so these variables do not carry over. Steps 6–7 run after Step 2 moved to the main repo, where `pwd` and `git branch --show-current` give other values: each of their blocks sets the variables it uses from the values printed here, and guards them with `:?`.
 
 ### Step 2: Switch to Main Repository
 
@@ -124,18 +129,26 @@ A forced worktree removal deletes untracked and modified files without a word, a
 
 **6a. Confirm the path is a removable worktree** (a registered worktree inside `$MAIN_REPO/.worktrees/`):
 ```bash
+MAIN_REPO="<main repo printed by Step 1>"
+: "${MAIN_REPO:?set MAIN_REPO to the path Step 1 printed}"
+WORKTREE_PATH="<worktree path printed by Step 1>"
+: "${WORKTREE_PATH:?set WORKTREE_PATH to the path Step 1 printed}"
 node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" removable "$MAIN_REPO" "$WORKTREE_PATH"
 ```
-Exit 1 prints the reason. **STOP.** Do not remove anything and do not suggest a removal command; report the reason to the user.
+Any non-zero exit (1: not removable, 2: bad usage or a git failure, or an unset variable): **STOP.** Do not remove anything and do not suggest a removal command; report the full output to the user.
 
 **6b. List uncommitted work and ignored files** (ignored files print as `ignored: <path>`; re-creatable copies such as `.claude/`, `.envoy/` and `node_modules/` are left out):
 ```bash
+WORKTREE_PATH="<worktree path printed by Step 1>"
+: "${WORKTREE_PATH:?set WORKTREE_PATH to the path Step 1 printed}"
 node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" changes "$WORKTREE_PATH"
 ```
 A non-zero exit means git could not read the worktree: **STOP** and report the error.
 
 **6c. Clean worktree (empty output):** remove it without `--force`:
 ```bash
+WORKTREE_PATH="<worktree path printed by Step 1>"
+: "${WORKTREE_PATH:?set WORKTREE_PATH to the path Step 1 printed}"
 git worktree remove "$WORKTREE_PATH"
 ```
 A non-zero exit (locked worktree, submodule, a file changed since 6b): **STOP** and report the git error. Never escalate to `--force` on your own, and do not continue to Step 7 — do not delete the branch.
@@ -145,6 +158,8 @@ A non-zero exit (locked worktree, submodule, a file changed since 6b): **STOP** 
 - **No** (or any answer other than an explicit yes): do not remove the worktree. **STOP cleanup here** — do not run Steps 7–10 (the branch is still checked out in the kept worktree). Tell the user to commit or move the files, then re-run cleanup.
 - **Yes:** only after the user says yes, force the removal. The git guard blocks a forced worktree removal; `ENVOY_OVERRIDE=1` is used here only because the user said yes to the list above:
 ```bash
+WORKTREE_PATH="<worktree path printed by Step 1>"
+: "${WORKTREE_PATH:?set WORKTREE_PATH to the path Step 1 printed}"
 ENVOY_OVERRIDE=1 git worktree remove --force "$WORKTREE_PATH"
 ```
 
@@ -152,17 +167,23 @@ ENVOY_OVERRIDE=1 git worktree remove --force "$WORKTREE_PATH"
 
 **Local branch:**
 ```bash
+BRANCH="<branch printed by Step 1>"
+: "${BRANCH:?set BRANCH to the branch Step 1 printed}"
 git branch -d "$BRANCH"
 ```
 
 **If `git branch -d` fails** (a squash or rebase merge leaves the branch "not fully merged" to git), check whether GitHub merged its PR, and which commit it merged:
 ```bash
+BRANCH="<branch printed by Step 1>"
+: "${BRANCH:?set BRANCH to the branch Step 1 printed}"
 gh pr view "$BRANCH" --json state,headRefOid -q '.state + " " + .headRefOid'
 git rev-parse "refs/heads/$BRANCH"
 ```
 `MERGED` describes the PR, not the local branch: commits added after the merge are not on main.
 - **`MERGED` and the local tip equals `headRefOid`:** the work is on main, so force the delete. The git guard blocks a forced branch delete; the inline override is used only because GitHub reports this exact commit merged, and its override record is the audit line:
 ```bash
+BRANCH="<branch printed by Step 1>"
+: "${BRANCH:?set BRANCH to the branch Step 1 printed}"
 ENVOY_OVERRIDE=1 git branch -D "$BRANCH"
 ```
 - **`MERGED` but the local tip differs from `headRefOid`** (commits added after the merge), **or either command fails:** **STOP.** Do not delete the branch. Report the commits that are not in the PR (`git log --oneline <headRefOid>..refs/heads/$BRANCH`) and ask the user through `AskUserQuestion`.
@@ -170,6 +191,8 @@ ENVOY_OVERRIDE=1 git branch -D "$BRANCH"
 
 **Remote branch (if not auto-deleted by GitHub):**
 ```bash
+BRANCH="<branch printed by Step 1>"
+: "${BRANCH:?set BRANCH to the branch Step 1 printed}"
 git push origin --delete "$BRANCH"
 ```
 
