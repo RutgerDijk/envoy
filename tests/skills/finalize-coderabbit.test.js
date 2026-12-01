@@ -353,5 +353,12 @@ test('the finalize and coderabbit-pr-review match rules stay identical (pinned s
   assert.ok(/coderabbit-pr-review/.test(fz), 'finalize names the coderabbit-pr-review section it mirrors');
 });
 
+test('finalize step files use $PR_NUMBER, never the <pr-number> placeholder', () => {
+  for (const f of ['ci.md', 'coderabbit.md', 'verify.md']) {
+    const t = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'finalize', 'steps', f), 'utf8');
+    assert.ok(!t.includes('<pr-number>'), `skills/finalize/steps/${f} must not contain <pr-number>`);
+  }
+});
+
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed > 0 ? 1 : 0);
