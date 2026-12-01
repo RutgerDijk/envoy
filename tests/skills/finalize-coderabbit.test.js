@@ -308,7 +308,7 @@ test('outdated threads fall back to the original line in both listings', () => {
 });
 
 test('every bash block in skills/finalize/steps/*.md that uses $PR_NUMBER sets and guards it first', () => {
-  const SET = 'PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)';
+  const SET = "PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)";
   const GUARD = ': "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"';
   const dir = path.join(REPO_ROOT, 'skills', 'finalize', 'steps');
   const bad = [];
