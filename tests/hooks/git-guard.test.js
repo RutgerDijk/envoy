@@ -157,6 +157,10 @@ const BLOCKED = [
   ['FOO=1 git reset --hard', /git stash push -u/],
   ['if git reset --hard; then echo ok; fi', /git stash push -u/],
   ['/usr/bin/git reset --hard', /git stash push -u/],
+  // an unknown subcommand named like an Object.prototype key does not hide a later segment
+  ['git toString x; git reset --hard', /git stash push -u/],
+  ['git hasOwnProperty; git push --force', /--force-with-lease/],
+  ['git __proto__ -f; git clean -f', /git clean -n/],
   // a real -f next to a value-taking option stays blocked (#100 review-fix)
   ['git checkout -b topic -f', /git stash push -u/],
   ['git checkout -m -f main', /git stash push -u/],
