@@ -21,7 +21,10 @@
  * subcommand option that takes one as the next word (`checkout -b <name>`,
  * `push -o <opt>`, `clean -e <pattern>`, ...; see SUB_ARG_OPTS) is skipped
  * before flags are read, so `git checkout -b -f` (a branch named -f) is
- * allowed. An attached value (`-bf`) still reads as a flag cluster.
+ * allowed. An attached value (`-bf`) still reads as a flag cluster. Flags
+ * are read only before the first `--`: after it every word is a pathspec, so
+ * `git checkout -- src/f -f` is allowed; whole-tree pathspecs (`git checkout
+ * -- .`) are still checked on the full word list.
  *
  * Parsing is shared with config-protection.js (tokenize / parsePrefix): a
  * chain (`&&`, `;`, `||`, `|`, newline, subshell) is split into segments and
@@ -139,33 +142,42 @@ function hasWholeTree(args) {
 }
 
 /** Rule name for a destructive git invocation, or null. */
+/** args up to the first `--`: the words that can be flags. */
+function flagWords(args) {
+  const end = args.indexOf('--');
+  return end === -1 ? args : args.slice(0, end);
+}
+
 function classify(sub, rawArgs) {
   const argOpts = SUB_ARG_OPTS.get(sub) || new Set();
   const args = dropOptionValues(rawArgs, argOpts);
+  // Flags are read only before `--` (after it every word is a pathspec);
+  // pathspec and positional checks use the full list.
+  const flags = flagWords(args);
   switch (sub) {
     case 'reset':
-      return hasLong(args, '--hard') ? 'reset' : null;
+      return hasLong(flags, '--hard') ? 'reset' : null;
     case 'checkout':
-      if (hasLong(args, '--force') || hasShort(args, 'f')) return 'checkoutForce';
+      if (hasLong(flags, '--force') || hasShort(flags, 'f')) return 'checkoutForce';
       return hasWholeTree(args) ? 'checkout' : null;
     case 'restore': {
       if (!hasWholeTree(args)) return null;
-      const staged = hasLong(args, '--staged') || hasShort(args, 'S');
-      const worktree = hasLong(args, '--worktree') || hasShort(args, 'W');
+      const staged = hasLong(flags, '--staged') || hasShort(flags, 'S');
+      const worktree = hasLong(flags, '--worktree') || hasShort(flags, 'W');
       return staged && !worktree ? null : 'restore';
     }
     case 'clean': {
-      const force = hasLong(args, '--force') || hasShort(args, 'f');
+      const force = hasLong(flags, '--force') || hasShort(flags, 'f');
       if (!force) return null;
       const paths = positionals(args);
       return paths.every((p) => WHOLE_TREE.has(p)) ? 'clean' : null;
     }
     case 'push':
-      return hasLong(args, '--force') || hasShort(args, 'f') ? 'push' : null;
+      return hasLong(flags, '--force') || hasShort(flags, 'f') ? 'push' : null;
     case 'branch': {
-      if (hasShort(args, 'D')) return 'branch';
-      const del = hasLong(args, '--delete') || hasShort(args, 'd');
-      const force = hasLong(args, '--force') || hasShort(args, 'f');
+      if (hasShort(flags, 'D')) return 'branch';
+      const del = hasLong(flags, '--delete') || hasShort(flags, 'd');
+      const force = hasLong(flags, '--force') || hasShort(flags, 'f');
       return del && force ? 'branch' : null;
     }
     case 'stash': {
@@ -174,7 +186,7 @@ function classify(sub, rawArgs) {
     }
     case 'worktree': {
       if (positionals(args)[0] !== 'remove') return null;
-      return hasLong(args, '--force') || hasShort(args, 'f') ? 'worktree' : null;
+      return hasLong(flags, '--force') || hasShort(flags, 'f') ? 'worktree' : null;
     }
     default:
       return null;
