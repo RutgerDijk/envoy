@@ -266,6 +266,11 @@ test('every Bash block that uses BRANCH, WORKTREE_PATH, MAIN_REPO, PR_NUMBER or 
       assert.ok(setAt !== -1, `block must set ${name} from the value an earlier step printed:\n${t}`);
       assert.ok(t.includes(`: "\${${name}:?`), `block must guard ${name} with :?:\n${t}`);
       assert.ok(setAt < firstUse, `${name} must be set before its first use:\n${t}`);
+      // A placeholder that was never filled in is not empty, so :? alone misses it.
+      const lines = t.split('\n');
+      const g = lines.findIndex((l) => l.startsWith(`: "\${${name}:?`));
+      const check = `case "$${name}" in '<'*) echo "${name} not filled in" >&2; exit 1;; esac`;
+      assert.strictEqual((lines[g + 1] || '').trim(), check, `the ${name} guard must be followed by the placeholder check:\n${t}`);
     }
   }
   assert.ok(checked >= 14, `expected at least 14 variable uses checked, got ${checked}`);
@@ -282,6 +287,44 @@ test('Step 8 prints the PR and issue numbers that Steps 9 and 10 set', () => {
   const step8 = md.slice(md.indexOf('### Step 8'), md.indexOf('### Step 9'));
   assert.ok(/echo "[^"\n]*\$PR_NUMBER"/.test(step8), `Step 8 must echo $PR_NUMBER:\n${step8}`);
   assert.ok(/echo "[^"\n]*\$\{?ISSUE_NUMBER/.test(step8), `Step 8 must echo the issue number:\n${step8}`);
+});
+
+// Sub-agents reset the working directory on every Bash call, so a Step 2
+// `cd` does not carry over (#100 code-review).
+test('every Step 3-10 block that runs git or gh in the main repo sets MAIN_REPO and cds there first', () => {
+  const from = md.indexOf('### Step 3');
+  const to = md.indexOf('### Step 11');
+  // Step 4 reaches the worktree with `git -C`; Step 5 runs in the worktree.
+  const skipFrom = md.indexOf('### Step 4');
+  const skipTo = md.indexOf('### Step 6');
+  const kept = md.slice(from, skipFrom) + md.slice(skipTo, to);
+  const blocks = fencedBlocks(kept);
+  let checked = 0;
+  for (const t of blocks) {
+    const code = t.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+    const cmd = code.search(/(^|[\s(|;])(git|gh) (?!-C\b)/m);
+    if (cmd === -1) continue;
+    checked++;
+    const cd = code.indexOf('cd "$MAIN_REPO" || exit 1');
+    assert.ok(cd !== -1 && cd < cmd, `block must cd "$MAIN_REPO" || exit 1 before git/gh:\n${t}`);
+    assert.ok(/^MAIN_REPO="<[^>]+>"$/m.test(code) && code.includes(': "${MAIN_REPO:?'), `block must set and guard MAIN_REPO:\n${t}`);
+  }
+  assert.ok(checked >= 10, `expected at least 10 main-repo blocks, got ${checked}`);
+});
+
+test('the Step 1 note says each block cds to the main repo, not that a Step 2 cd carries over', () => {
+  const step1 = md.slice(md.indexOf('### Step 1'), md.indexOf('### Step 2'));
+  assert.ok(!/From Step 2 on the session is in the main repo/.test(step1), step1);
+  assert.ok(/cd "\$MAIN_REPO" \|\| exit 1/.test(step1), `Step 1 note must name the per-block cd:\n${step1}`);
+});
+
+test('Step 8 with no merged PR prints PR: none and Issue: none and never runs gh pr view on an empty number', () => {
+  const step8 = md.slice(md.indexOf('### Step 8'), md.indexOf('### Step 9'));
+  const z = step8.indexOf('if [ -z "$PR_NUMBER" ]; then');
+  assert.ok(z !== -1, `Step 8 needs an explicit empty-PR branch:\n${step8}`);
+  const branch = step8.slice(z, step8.indexOf('else', z));
+  assert.ok(/echo "PR: none"/.test(branch) && /echo "Issue: none"/.test(branch), branch);
+  assert.ok(step8.indexOf('gh pr view') > step8.indexOf('else', z), 'gh pr view must sit in the non-empty branch');
 });
 
 section('Summary');

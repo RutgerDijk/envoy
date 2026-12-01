@@ -325,6 +325,18 @@ test('a handoff on a detached HEAD (branch cannot be read) is ignored', () => {
   });
 });
 
+test('a handoff with an empty branch on a detached HEAD is still ignored (empty never matches empty)', () => {
+  withFreshRepo(({ dir, C }) => {
+    git(dir, ['checkout', '-q', '--detach', C]);
+    writeHandoff(dir, handoff([C], { branch: '' }));
+    const r = run(dir, ['--pr-body', dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    const ev = sectionText(r.stdout, 'Review evidence');
+    assert.ok(/could not be read; ignored/.test(ev), ev);
+    assert.ok(!/Layers:/.test(ev), ev);
+  });
+});
+
 test('a handoff in a non-git directory is ignored, both sections print, exit 0', () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-evidence-nogit-handoff-')));
   try {
