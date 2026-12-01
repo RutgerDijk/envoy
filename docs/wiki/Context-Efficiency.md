@@ -32,19 +32,24 @@ Persists between context compactions and session restarts:
 2. `session-start.sh` detects and surfaces state on session startup (~300-500 tokens)
 3. `cleanup` removes it (`git clean -fdx -- .envoy`) when the worktree is torn down after merge
 
-Skills use the CLI (exit 1 on a corrupt or invalid file, which is left untouched; 64 on a usage error):
+Skills use the CLI (exit 1 on a corrupt or invalid file, which is left untouched; 64 on a usage error).
+
+Claude Code substitutes `${CLAUDE_SKILL_DIR}` only in a skill's `SKILL.md`, and the Bash tool sets neither `CLAUDE_SKILL_DIR` nor `CLAUDE_PLUGIN_ROOT`. So each `SKILL.md` whose step or layer files run plugin files shows the absolute plugin root on a `` **Plugin root:** `${CLAUDE_SKILL_DIR}/../..` `` line. Step and layer shell blocks set it as `ENVOY_ROOT`, guarded against an unfilled or unexpanded value:
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/lib/session-state.js" sync      # branch from git + reconcile tasks with .envoy-tasks/<issue>.json
-node "$CLAUDE_PLUGIN_ROOT/lib/session-state.js" task task-1 done "Added User entity"
-node "$CLAUDE_PLUGIN_ROOT/lib/session-state.js" decision "Used Guid PK — matches existing entities"
-node "$CLAUDE_PLUGIN_ROOT/lib/session-state.js" next-steps "Run envoy:review" "Run envoy:finalize"
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
+node "$ENVOY_ROOT/lib/session-state.js" sync      # branch from git + reconcile tasks with .envoy-tasks/<issue>.json
+node "$ENVOY_ROOT/lib/session-state.js" task task-1 done "Added User entity"
+node "$ENVOY_ROOT/lib/session-state.js" decision "Used Guid PK — matches existing entities"
+node "$ENVOY_ROOT/lib/session-state.js" next-steps "Run envoy:review" "Run envoy:finalize"
 ```
 
-The same operations as a module (a file without `decisions` or `nextSteps` loads with both as `[]`):
+The same operations as a module (a file without `decisions` or `nextSteps` loads with both as `[]`), with the absolute plugin root written in:
 
 ```javascript
-const session = require(path.join(process.env.CLAUDE_PLUGIN_ROOT, 'lib', 'session-state'));
+const session = require('<plugin root from SKILL.md>/lib/session-state');
 const state = session.load();  // preflight seed, or empty if missing; throws on corrupt/invalid file
 session.updateTask(state, 'task-1', 'done', 'Added User entity');
 session.addDecision(state, 'Used Guid PK — matches existing entities');
