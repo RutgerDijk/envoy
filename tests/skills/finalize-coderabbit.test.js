@@ -255,7 +255,7 @@ test('a different defect, unsure, or a non-zero exit puts the thread into the fi
   assert.ok(/different defect/i.test(flat) && /unsure/i.test(flat), 'different defect / unsure');
   assert.ok(/non-zero exit/i.test(flat), 'non-zero exit');
   assert.ok(/into the fix list/i.test(flat), 'goes into the fix list');
-  assert.ok(/no line/i.test(flat), 'a thread with no line gets no match and goes to the fix list');
+  assert.ok(/neither `line` nor `originalLine`/.test(flat), 'only a thread with neither line nor originalLine gets no match and goes to the fix list');
 });
 
 test('matched threads are not handled twice: Step 5 leaves them out of FINDINGS_JSON, Step 7 does not reply or resolve them again', () => {
@@ -277,6 +277,34 @@ test('the listing marks bot authors by __typename, and only bot threads enter th
   assert.ok(/bot thread/i.test(combine), 'the combine sentence gathers bot threads only');
   assert.ok(!/\(from 3a\)/.test(combine), 'the threads come from the 3c listing, not 3a');
   assert.ok(/human reviewer[^.]*(stay|stays|kept) out of (this|the fix) list/i.test(flat), 'human threads stay out of the fix list');
+});
+
+test('every bash block in finalize coderabbit.md and coderabbit-pr-review SKILL.md that uses $OWNER or $REPO sets them first', () => {
+  const SETTER = 'OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1';
+  const bad = [];
+  let count = 0;
+  for (const [rel, text] of [['skills/finalize/steps/coderabbit.md', md], ['skills/coderabbit-pr-review/SKILL.md', CR_SKILL]]) {
+    const re = /```bash\n([\s\S]*?)```/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const lines = m[1].split('\n').map((l) => l.trim());
+      const use = lines.findIndex((l) => /\$\{?(OWNER|REPO)\b/.test(l) && l !== SETTER);
+      if (use < 0) continue;
+      count++;
+      const set = lines.indexOf(SETTER);
+      if (set < 0 || set > use) bad.push(`${rel}: ${lines[use]}`);
+    }
+  }
+  assert.ok(count >= 6, `expected the reply/resolve/list blocks, found ${count}`);
+  assert.deepStrictEqual(bad, [], 'each block must set OWNER and REPO before it uses them');
+});
+
+test('outdated threads fall back to the original line in both listings', () => {
+  assert.ok(/originalLine/.test(step3) && /line: \(\.comments\.nodes\[0\]\.line \/\/ \.comments\.nodes\[0\]\.originalLine\)/.test(step3),
+    'finalize 3c listing uses line // originalLine');
+  assert.ok(/line: \(\.line \/\/ \.original_line\)/.test(CR_SKILL), 'coderabbit-pr-review Step 1 uses line // original_line');
+  const crFlat = crMatchSection().replace(/\s+/g, ' ');
+  assert.ok(/neither a `line` nor an `original_line`/.test(crFlat), 'coderabbit-pr-review: only a comment with neither gets no match');
 });
 
 test('the finalize and coderabbit-pr-review match rules stay identical (pinned sentences)', () => {
