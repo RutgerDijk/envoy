@@ -20,6 +20,7 @@ case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the a
 # Run with run_in_background: true. Claude is re-invoked when it exits.
 # CI: 15min max (synchronous checks, faster feedback loop than CodeRabbit).
 PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+: "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 node "$ENVOY_ROOT/lib/pr-poll.js" "$PR_NUMBER" --target ci --deadline 900
 ```
 
@@ -49,6 +50,7 @@ ENVOY_ROOT="<plugin root from SKILL.md>"
 : "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
 case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+: "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 # `gh pr checks` has no `conclusion` field: use `bucket` (pass|fail|pending|skipping|cancel).
 # It exits 8 while checks are pending/failing but still prints the JSON, so keep stdout
 # and validate it. A failed query yields an empty CHECKS and the counts become "unknown"
@@ -109,6 +111,8 @@ AHEAD=$(git rev-list --count @{u}..HEAD 2>/dev/null) || AHEAD=""   # no upstream
 if [ "$SUITE_OWED" = "true" ] && [ "$FAILED" = "0" ] \
    && [ -z "$(git status --porcelain)" ] && [ "$AHEAD" = "0" ]; then
   FULL_CI_RC=0
+  PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+  : "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
   node "$ENVOY_ROOT/lib/full-ci.js" "$PR_NUMBER" || FULL_CI_RC=$?   # label + rerun
   case "$FULL_CI_RC" in
     0) echo "full-ci rerun triggered — return to the Step 8 re-poll (the rerun is a whole run); do NOT compute FAILED from the stale CHECKS." ;;
