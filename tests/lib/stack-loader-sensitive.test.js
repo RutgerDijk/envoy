@@ -148,10 +148,10 @@ test('sensitivePathGlobs skips a glob with more than two ** without throwing', (
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('sensitivePathGlobs takes only the first backticked token of a bullet with a trailing note', () => {
+test('sensitivePathGlobs takes only the first backticked token of a bullet with a trailing note, and skips a bare bullet', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-sensitive-note-'));
   fs.writeFileSync(path.join(dir, 'eps.md'), '# Eps\n\n## Sensitive Paths\n\n- `**/auth/**` — login and session code\n- `**/*.pem` (keys), also `**/*.key`\n- **/*.env\n');
-  assert.deepStrictEqual(stackLoader.sensitivePathGlobs(['eps'], dir), ['**/auth/**', '**/*.pem', '**/*.env']);
+  assert.deepStrictEqual(stackLoader.sensitivePathGlobs(['eps'], dir), ['**/auth/**', '**/*.pem']);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
