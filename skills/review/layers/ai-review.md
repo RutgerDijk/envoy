@@ -48,7 +48,9 @@ rm -f .envoy/review/l1-base
 ```
 
 `init` starts a new pass. On a re-run for the same branch it carries only
-rejected and waived findings forward. Removing `.envoy/review/l1-base`
+rejected and waived findings forward. A corrupt or invalid findings file
+is moved to `findings.corrupt-<time>.json` (stderr names it; its waivers
+and rejections are there) and the pass starts fresh. Removing `.envoy/review/l1-base`
 clears the fix base of an earlier pass; Apply Fixes writes a new one before
 this pass's first fix.
 

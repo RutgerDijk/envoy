@@ -250,6 +250,8 @@ $FINDINGS_CLI init . --issue <issue> --branch <branch>
 
 `init` carries only rejected and waived findings forward, so the status is
 then `approved` with those counts and the Layer 1 entry is `'skipped'`.
+A corrupt or invalid findings file is moved aside to
+`findings.corrupt-<time>.json` first (stderr names it) and init starts fresh.
 
 Then run the findings CLI once (expand `$FINDINGS_CLI` to the full
 command) and keep its output as `statusOutput`:
