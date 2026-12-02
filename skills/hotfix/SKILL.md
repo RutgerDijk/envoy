@@ -94,9 +94,18 @@ confirm it passes (GREEN). No production edit before a failing test exists.
 Invoke `envoy:verification` — run the tests, build, and lint, and gather evidence
 that the defect is fixed and nothing regressed. No "should work" assertions.
 
+Record the result in `.envoy/hotfix/verification.md` (gitignored through
+`.envoy/`): the commands run, whether each passed or failed, and the key output
+(test counts, the repro test now passing). Step 5 puts this file in the PR
+body as the review evidence, because a hotfix has no review handoff.
+
 ### Step 5: Open the PR
 
-Push the branch and open a PR with `Closes #<ISSUE_NUMBER>`. The body ends with
+Push the branch and open a PR with `Closes #<ISSUE_NUMBER>`. After the defect
+summary, the body gets `## Review evidence` (the verification result from
+`.envoy/hotfix/verification.md`, fenced) and `## Reversibility` (`two-way`, or
+`one-way: <reason>` when a changed file matches a `## One-Way Changes` glob of
+a detected stack); both always exit 0. The body ends with
 the `## Envoy trail` section — the compliance trail in a fenced code block, where
 brainstorm, pickup, review, and finalize show as sanctioned skips (hotfix does
 the pickup and finalize jobs itself) and cleanup as `pending`. With no
@@ -117,6 +126,7 @@ cat > .envoy/hotfix/pr-body.md <<'PREOF' &&
 <one-line summary of the fix>
 PREOF
 printf '\nCloses #%s\n' "$ISSUE_NUMBER" >> .envoy/hotfix/pr-body.md &&
+node "${CLAUDE_SKILL_DIR}/../../lib/pr-evidence.js" --pr-body "$(git rev-parse --show-toplevel)" --verification .envoy/hotfix/verification.md >> .envoy/hotfix/pr-body.md &&
 node "${CLAUDE_SKILL_DIR}/../../lib/compliance.js" --pr-body "$(git rev-parse --show-toplevel)" >> .envoy/hotfix/pr-body.md &&
 gh pr create --title "fix: <one-line defect>" --body-file .envoy/hotfix/pr-body.md
 ```

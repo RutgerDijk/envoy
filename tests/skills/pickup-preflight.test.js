@@ -115,6 +115,110 @@ test('no resolvable test command -> explicit instruction, never a silent full-su
   assert.ok(!/^\s*npm test\s*$/m.test(out), 'must not silently default to a full-suite command');
 });
 
+// ── dependency order (#100 task-17) ────────────────────────────────
+function writePayload(dir, issueNumber, tasks) {
+  fs.mkdirSync(path.join(dir, '.envoy-tasks'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, '.envoy-tasks', `${issueNumber}.json`),
+    JSON.stringify({ $schemaVersion: '1', issueNumber, strategy: 'sequential', tasks })
+  );
+}
+
+test('cyclic dependsOn -> STATUS fatal naming the ids, no session seeded', () => {
+  const dir = makeTmpDir();
+  writePayload(dir, 40, [
+    { id: 'task-1', title: 'One', files: ['a.js'], acceptance: ['ok'] },
+    { id: 'task-2', title: 'Two', files: ['b.js'], acceptance: ['ok'], dependsOn: ['task-3'] },
+    { id: 'task-3', title: 'Three', files: ['c.js'], acceptance: ['ok'], dependsOn: ['task-2'] },
+  ]);
+  const { status, out } = runPreflight(dir, { ENVOY_ISSUE_NUMBER: '40' });
+  assert.strictEqual(status, 'fatal', out);
+  assert.ok(/cycle/i.test(out), out);
+  assert.ok(out.includes('task-2') && out.includes('task-3'), out);
+  assert.ok(!fs.existsSync(path.join(dir, '.envoy', 'pickup', 'session.json')), 'no session on fatal');
+});
+
+test('unknown id in dependsOn -> STATUS fatal naming it', () => {
+  const dir = makeTmpDir();
+  writePayload(dir, 41, [
+    { id: 'task-1', title: 'One', files: ['a.js'], acceptance: ['ok'], dependsOn: ['task-9'] },
+  ]);
+  const { status, out } = runPreflight(dir, { ENVOY_ISSUE_NUMBER: '41' });
+  assert.strictEqual(status, 'fatal', out);
+  assert.ok(out.includes('task-9'), out);
+});
+
+test('out-of-order payload -> tasks printed and seeded in dependency order', () => {
+  const dir = makeTmpDir();
+  writePayload(dir, 42, [
+    { id: 'task-2', title: 'Second', files: ['b.js'], acceptance: ['ok'], dependsOn: ['task-1'] },
+    { id: 'task-1', title: 'First', files: ['a.js'], acceptance: ['ok'] },
+  ]);
+  const { status, out } = runPreflight(dir, { ENVOY_ISSUE_NUMBER: '42' });
+  assert.strictEqual(status, 'ok', out);
+  const tasksBlock = out.slice(out.indexOf('Tasks:'));
+  assert.ok(tasksBlock.indexOf('task-1: First') < tasksBlock.indexOf('task-2: Second'), out);
+  const session = JSON.parse(fs.readFileSync(path.join(dir, '.envoy', 'pickup', 'session.json'), 'utf8'));
+  assert.deepStrictEqual(session.tasks.map(t => t.id), ['task-1', 'task-2']);
+});
+
+test('out-of-order file matching the issue block -> no false drift warning after reordering', () => {
+  const dir = makeTmpDir();
+  const list = [
+    { id: 'task-2', title: 'Second', files: ['b.js'], acceptance: ['ok'], dependsOn: ['task-1'] },
+    { id: 'task-1', title: 'First', files: ['a.js'], acceptance: ['ok'] },
+  ];
+  writePayload(dir, 44, list);
+  const { renderEmbeddedBlock } = require(path.join(REPO_ROOT, 'lib', 'tasks-embed'));
+  const bodyFile = path.join(dir, 'issue-body.md');
+  fs.writeFileSync(bodyFile, 'Issue\n\n' + renderEmbeddedBlock({ $schemaVersion: '1', issueNumber: 44, tasks: list }));
+  const { status, out } = runPreflight(dir, { ENVOY_ISSUE_NUMBER: '44', ENVOY_ISSUE_BODY_FILE: bodyFile });
+  assert.strictEqual(status, 'ok', out);
+  assert.ok(!out.includes('WARNING:'), out);
+  const tasksBlock = out.slice(out.indexOf('Tasks:'));
+  assert.ok(tasksBlock.indexOf('task-1: First') < tasksBlock.indexOf('task-2: Second'), out);
+});
+
+test('cyclic payload recovered from the issue -> fatal and no .envoy-tasks file written', () => {
+  const dir = makeTmpDir();
+  const { renderEmbeddedBlock } = require(path.join(REPO_ROOT, 'lib', 'tasks-embed'));
+  const bodyFile = path.join(dir, 'issue-body.md');
+  fs.writeFileSync(bodyFile, 'Issue\n\n' + renderEmbeddedBlock({
+    $schemaVersion: '1',
+    issueNumber: 45,
+    tasks: [
+      { id: 'task-1', title: 'One', files: ['a.js'], acceptance: ['ok'], dependsOn: ['task-2'] },
+      { id: 'task-2', title: 'Two', files: ['b.js'], acceptance: ['ok'], dependsOn: ['task-1'] },
+    ],
+  }));
+  const { status, out } = runPreflight(dir, { ENVOY_ISSUE_NUMBER: '45', ENVOY_ISSUE_BODY_FILE: bodyFile });
+  assert.strictEqual(status, 'fatal', out);
+  assert.ok(/cycle/i.test(out) && out.includes('task-1') && out.includes('task-2'), out);
+  assert.ok(!fs.existsSync(path.join(dir, '.envoy-tasks', '45.json')), 'no tasks file materialized');
+  assert.ok(!fs.existsSync(path.join(dir, '.envoy', 'pickup', 'session.json')), 'no session on fatal');
+});
+
+test('--init-scratchpad with a cyclic payload -> not created, names the ids', () => {
+  const dir = makeTmpDir();
+  writePayload(dir, 43, [
+    { id: 'task-1', title: 'One', files: ['a.js'], acceptance: ['ok'], dependsOn: ['task-2'] },
+    { id: 'task-2', title: 'Two', files: ['b.js'], acceptance: ['ok'], dependsOn: ['task-1'] },
+  ]);
+  const env = { ...process.env, ENVOY_REPO_ROOT: REPO_ROOT, ENVOY_ISSUE_NUMBER: '43' };
+  let out;
+  let code = 0;
+  try {
+    out = execFileSync('node', [PREFLIGHT, '--init-scratchpad'], { cwd: dir, env, encoding: 'utf8' });
+  } catch (err) {
+    code = err.status;
+    out = (err.stdout || '') + (err.stderr || '');
+  }
+  assert.strictEqual(code, 1, out);
+  assert.ok(/Scratchpad not created/.test(out) && /cycle/i.test(out), out);
+  assert.ok(out.includes('task-1') && out.includes('task-2'), out);
+  assert.ok(!fs.existsSync(path.join(dir, '.envoy-scratchpad.json')), 'no pad written');
+});
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

@@ -79,7 +79,7 @@ test('no REST-only coderabbit comment-count is the sole advance signal', () => {
 });
 
 test('each poll block self-derives PR_NUMBER (separate shell invocations)', () => {
-  const defs = md.match(/PR_NUMBER=\$\(jq -r \.prNumber \.envoy\/finalize\/state\.json\)/g) || [];
+  const defs = md.match(/PR_NUMBER=\$\(jq -r '\.prNumber \/\/ empty' \.envoy\/finalize\/state\.json\)/g) || [];
   assert.ok(
     defs.length >= 2,
     `both the background wait and the re-poll block must derive PR_NUMBER in their own shell; found ${defs.length}`
@@ -100,8 +100,8 @@ for (const [name, body] of [['coderabbit.md', md], ['ci.md', ciMd]]) {
   });
 
   test(`${name} waits via pr-poll.js with run_in_background: true`, () => {
-    assert.ok(body.includes('node ${CLAUDE_SKILL_DIR}/../../lib/pr-poll.js "$PR_NUMBER" --target'),
-      `${name} must call the poller via \${CLAUDE_SKILL_DIR}/../../lib/pr-poll.js`);
+    assert.ok(body.includes('node "$ENVOY_ROOT/lib/pr-poll.js" "$PR_NUMBER" --target'),
+      `${name} must call the poller via "$ENVOY_ROOT/lib/pr-poll.js"`);
     assert.ok(/run_in_background: true/.test(body), `${name} must run the poller with run_in_background: true`);
   });
 
@@ -155,10 +155,11 @@ test('finalize SKILL.md frontmatter does not use context: fork (background waits
   assert.ok(!/^context:\s*fork/m.test(fm), 'finalize must not fork: a forked skill is not reliably re-invoked when its run_in_background call exits');
 });
 
-test('CLAUDE.md mentions context: fork only for review and says why finalize does not fork', () => {
+test('CLAUDE.md context: fork bullet says why review and finalize do not fork', () => {
   const claude = fs.readFileSync(path.join(REPO_ROOT, 'CLAUDE.md'), 'utf8');
   const line = claude.split('\n').find((l) => l.includes('`context: fork`')) || '';
-  assert.ok(/\(review\)/.test(line), 'context: fork bullet must list only review');
+  assert.ok(!/\(review\)/.test(line), 'review is no longer the fork example (#100 task-14)');
+  assert.ok(/review does not fork/i.test(line) && /AskUserQuestion|asks the user/i.test(line), 'must say review does not fork because Layer 1 asks the user');
   assert.ok(/finalize/i.test(line) && /background/i.test(line) && /main session/i.test(line), 'must explain finalize waits via background Bash and needs the main session');
 });
 
@@ -175,6 +176,188 @@ test('coderabbit.md documents every settle reason, including "ended" (run finish
 
 test('coderabbit.md says old unresolved threads wait for a review of the new head', () => {
   assert.ok(/head commit/i.test(md) && /earlier review/i.test(md), 'explain that leftover threads do not settle the wait');
+});
+
+section('finalize Step 3 checks each review thread against the Envoy review findings (#100 copilot-review)');
+
+const CR_SKILL = fs.readFileSync(path.join(REPO_ROOT, 'skills', 'coderabbit-pr-review', 'SKILL.md'), 'utf8');
+
+function stepSlice(text, n) {
+  const start = text.search(new RegExp(`^### Step ${n}:`, 'm'));
+  if (start < 0) return '';
+  const rest = text.slice(start + 1);
+  const end = rest.search(/^### Step \d+:/m);
+  return end >= 0 ? text.slice(start, start + 1 + end) : text.slice(start);
+}
+
+const step3 = stepSlice(md, 3);
+const step5 = stepSlice(md, 5);
+const step7 = stepSlice(md, 7);
+const MATCH_CMD = 'node "$ENVOY_ROOT/lib/review-findings.js" match . "<path>" <line>';
+
+function crMatchSection() {
+  const start = CR_SKILL.search(/^#### Check each comment against the Envoy review findings/m);
+  const end = CR_SKILL.search(/^### Step 4\b/m);
+  return start >= 0 && end > start ? CR_SKILL.slice(start, end) : '';
+}
+
+function finalizeMatchSection() {
+  const start = step3.search(/^#### Check each review thread against the Envoy review findings/m);
+  if (start < 0) return '';
+  const bodyStart = step3.indexOf('\n', start) + 1;
+  const rest = step3.slice(bodyStart);
+  const end = rest.search(/^(#### |\*\*3|### )/m);
+  return end >= 0 ? step3.slice(start, bodyStart + end) : step3.slice(start);
+}
+
+test('Step 3 lists every unresolved review thread with the ids, path and line the check needs', () => {
+  assert.ok(/reviewThreads/.test(step3) && /isResolved/.test(step3), 'Step 3 enumerates unresolved threads via GraphQL reviewThreads');
+  for (const f of ['databaseId', 'path', 'line', 'login']) assert.ok(step3.includes(f), `the listing returns ${f}`);
+});
+
+test('Step 3 runs review-findings.js match through $ENVOY_ROOT before a thread enters the fix list', () => {
+  const m = step3.indexOf(MATCH_CMD);
+  assert.ok(m >= 0, `Step 3 must run ${MATCH_CMD}`);
+  const add = step3.search(/into ONE combined fix list/);
+  assert.ok(add >= 0 && m < add, 'the match check sits before the combine sentence');
+  assert.ok(/\.envoy\/review\/findings\.json/.test(step3), 'guarded by .envoy/review/findings.json');
+});
+
+test('the match command block carries the ENVOY_ROOT guard', () => {
+  const blocks = step3.match(/```bash\n[\s\S]*?```/g) || [];
+  const blk = blocks.find((b) => b.includes(MATCH_CMD));
+  assert.ok(blk, 'a bash block runs the match command');
+  assert.ok(blk.includes('ENVOY_ROOT="<plugin root from SKILL.md>"'), 'sets ENVOY_ROOT');
+  assert.ok(blk.includes(': "${ENVOY_ROOT:?'), 'guards with :?');
+  assert.ok(blk.includes(`case "$ENVOY_ROOT" in '<'*|*'$'*|/..*)`), 'rejects the placeholder');
+});
+
+test('the check covers threads from any bot, CodeRabbit or Copilot', () => {
+  const t = finalizeMatchSection();
+  assert.ok(t, 'the finalize match subsection must exist in Step 3');
+  assert.ok(/CodeRabbit/.test(t) && /Copilot/.test(t), 'names CodeRabbit and Copilot');
+});
+
+test('a same-defect hit is replied to, resolved and kept out of the fix list', () => {
+  const t = finalizeMatchSection();
+  const flat = t.replace(/\s+/g, ' ');
+  assert.ok(/Checked during the Envoy review: /.test(t), 'reply prefix');
+  assert.ok(/same defect/i.test(flat), 'same defect named');
+  assert.ok(/resolve/i.test(flat), 'resolves the thread');
+  assert.ok(/out of the fix list/i.test(flat), 'kept out of the fix list');
+  assert.ok(/jq -n --arg body/.test(t) && /--input -/.test(t), 'body through jq --arg and --input -');
+  assert.ok(/<<'EOF'/.test(t), 'reason through a quoted heredoc');
+  assert.ok(!/--field body="[^"\n]*Checked during the Envoy review/.test(t), 'never a double-quoted --field body');
+});
+
+test('a different defect, unsure, or a non-zero exit puts the thread into the fix list', () => {
+  const flat = finalizeMatchSection().replace(/\s+/g, ' ');
+  assert.ok(/different defect/i.test(flat) && /unsure/i.test(flat), 'different defect / unsure');
+  assert.ok(/non-zero exit/i.test(flat), 'non-zero exit');
+  assert.ok(/into the fix list/i.test(flat), 'goes into the fix list');
+  assert.ok(/neither `line` nor `originalLine`/.test(flat), 'only a thread with neither line nor originalLine gets no match and goes to the fix list');
+});
+
+test('matched threads are not handled twice: Step 5 leaves them out of FINDINGS_JSON, Step 7 does not reply or resolve them again', () => {
+  const f5 = step5.replace(/\s+/g, ' ');
+  const f7 = step7.replace(/\s+/g, ' ');
+  assert.ok(/FINDINGS_JSON/.test(f5) && /Envoy review/i.test(f5) && /not in/i.test(f5), 'Step 5 excludes matched threads from FINDINGS_JSON');
+  assert.ok(/Envoy review/i.test(f7) && /(do not|never) (reply|resolve)[^.]*again/i.test(f7), 'Step 7 skips matched threads');
+});
+
+test('an empty fix list after the check skips Steps 4–7 and goes to Step 8', () => {
+  const flat = step3.replace(/\s+/g, ' ');
+  assert.ok(/fix list is empty/i.test(flat) && /Step 8/.test(flat) && /Steps 4–7/.test(flat), 'empty list → Step 8');
+});
+
+test('the listing marks bot authors by __typename, and only bot threads enter the combined fix list', () => {
+  assert.ok(/author \{ login __typename \}/.test(step3), 'the listing returns author __typename');
+  const flat = step3.replace(/\s+/g, ' ');
+  const combine = flat.slice(flat.search(/into ONE combined fix list/) - 200, flat.search(/into ONE combined fix list/));
+  assert.ok(/bot thread/i.test(combine), 'the combine sentence gathers bot threads only');
+  assert.ok(!/\(from 3a\)/.test(combine), 'the threads come from the 3c listing, not 3a');
+  assert.ok(/human reviewer[^.]*(stay|stays|kept) out of (this|the fix) list/i.test(flat), 'human threads stay out of the fix list');
+});
+
+test('every bash block in finalize coderabbit.md and coderabbit-pr-review SKILL.md that uses $OWNER or $REPO sets them first', () => {
+  const SETTER = 'OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1';
+  const bad = [];
+  let count = 0;
+  for (const [rel, text] of [['skills/finalize/steps/coderabbit.md', md], ['skills/coderabbit-pr-review/SKILL.md', CR_SKILL]]) {
+    const re = /```bash\n([\s\S]*?)```/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const lines = m[1].split('\n').map((l) => l.trim());
+      const use = lines.findIndex((l) => /\$\{?(OWNER|REPO)\b/.test(l) && l !== SETTER);
+      if (use < 0) continue;
+      count++;
+      const set = lines.indexOf(SETTER);
+      if (set < 0 || set > use) bad.push(`${rel}: ${lines[use]}`);
+    }
+  }
+  assert.ok(count >= 6, `expected the reply/resolve/list blocks, found ${count}`);
+  assert.deepStrictEqual(bad, [], 'each block must set OWNER and REPO before it uses them');
+});
+
+test('outdated threads fall back to the original line in both listings', () => {
+  assert.ok(/originalLine/.test(step3) && /line: \(\.comments\.nodes\[0\]\.line \/\/ \.comments\.nodes\[0\]\.originalLine\)/.test(step3),
+    'finalize 3c listing uses line // originalLine');
+  assert.ok(/\.line \/\/= \.original_line/.test(CR_SKILL), 'coderabbit-pr-review Step 1 falls back with .line //= .original_line');
+  const crFlat = crMatchSection().replace(/\s+/g, ' ');
+  assert.ok(/neither a `line` nor an `original_line`/.test(crFlat), 'coderabbit-pr-review: only a comment with neither gets no match');
+});
+
+test('every bash block in skills/finalize/steps/*.md that uses $PR_NUMBER sets and guards it first', () => {
+  const SET = "PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)";
+  const GUARD = ': "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"';
+  const dir = path.join(REPO_ROOT, 'skills', 'finalize', 'steps');
+  const bad = [];
+  let count = 0;
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.md'))) {
+    const text = fs.readFileSync(path.join(dir, f), 'utf8');
+    const re = /```[^\n]*\n([\s\S]*?)```/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const lines = m[1].split('\n').map((l) => l.trim());
+      const use = lines.findIndex((l) => l !== SET && l !== GUARD && /\$\{?PR_NUMBER\b/.test(l));
+      if (use < 0) continue;
+      count++;
+      const set = lines.indexOf(SET);
+      if (set < 0 || set > use || lines[set + 1] !== GUARD) bad.push(`${f}: ${lines[use]}`);
+    }
+  }
+  assert.ok(count >= 8, `expected the finalize blocks that use $PR_NUMBER, found ${count}`);
+  assert.deepStrictEqual(bad, [], 'set PR_NUMBER from state.json and guard it with :? before its first use');
+});
+
+test('the finalize and coderabbit-pr-review match rules stay identical (pinned sentences)', () => {
+  const cr = crMatchSection().replace(/\s+/g, ' ');
+  const fz = finalizeMatchSection().replace(/\s+/g, ' ');
+  const shared = [
+    'The command prints the rejected or waived finding on the same file within 5 lines as JSON, or nothing.',
+    'It prints nothing (exit 0) when the file is missing or the comment has no line.',
+    'A nearby line is not proof that it is the same defect.',
+    "use the finding's `reason` (rejected) or `waiverReason` (waived).",
+    'Never treat stderr output as a hit.',
+    'The reason is free text. Never put it inside a double-quoted shell string.',
+    'jq -n --arg body "Checked during the Envoy review: $REASON" \'{body: $body}\'',
+    '**Hit (exit 0, JSON on stdout):**',
+    '**Same defect:**',
+    '**Different defect, or unsure:** treat it as no match.',
+    '**Non-zero exit** (corrupt or invalid findings file): treat it as no match.',
+  ];
+  for (const line of shared) {
+    assert.ok(cr.includes(line), `coderabbit-pr-review lost: ${line}`);
+    assert.ok(fz.includes(line), `finalize lost: ${line}`);
+  }
+  assert.ok(/coderabbit-pr-review/.test(fz), 'finalize names the coderabbit-pr-review section it mirrors');
+});
+
+test('finalize step files use $PR_NUMBER, never the <pr-number> placeholder', () => {
+  for (const f of ['ci.md', 'coderabbit.md', 'verify.md']) {
+    const t = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'finalize', 'steps', f), 'utf8');
+    assert.ok(!t.includes('<pr-number>'), `skills/finalize/steps/${f} must not contain <pr-number>`);
+  }
 });
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

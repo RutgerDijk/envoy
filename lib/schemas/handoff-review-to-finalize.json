@@ -8,7 +8,7 @@
     "$schemaVersion": { "type": "string", "const": "1" },
     "issueNumber": { "type": "number" },
     "branch": { "type": "string" },
-    "reviewStatus": { "type": "string", "enum": ["approved", "needs-fixes", "blocked"] },
+    "reviewStatus": { "type": "string", "enum": ["approved", "changes-required", "needs-fixes", "blocked"], "$comment": "approved | changes-required is the first word of `review-findings.js status`; needs-fixes when another layer (tests, lint, ...) failed; blocked is kept for older handoffs. Finalize accepts only approved." },
     "layers": {
       "type": "array",
       "$comment": "requiredItemNames is an ENVOY EXTENSION, not a JSON Schema keyword: it asserts that an array of {name,...} objects contains an item for each listed name (see lib/validate-schema.js). Generic JSON Schema validators ignore it. Enforcement tier is the consumer's choice — skills/finalize/preflight.js degrades a missing \"tests\" entry to a warning so handoffs written before this requirement existed still finalize.",
@@ -20,6 +20,8 @@
           "name": { "type": "string" },
           "status": { "type": "string", "enum": ["passed", "fixed", "skipped", "failed"] },
           "findings": { "type": "number" },
+          "waived": { "type": "number", "$comment": "Layer 1 only: confirmed reflex findings the user waived (review-findings.js status count)" },
+          "rejected": { "type": "number", "$comment": "Layer 1 only: findings the refuter or the user rejected (review-findings.js status count)" },
           "note": { "type": "string" }
         }
       }

@@ -14,6 +14,8 @@ allowed-tools:
   - Glob
   - Skill
   - Agent
+  - SendMessage
+  - AskUserQuestion
 ---
 
 ## Briefing
@@ -27,6 +29,13 @@ allowed-tools:
 - [ ] Step 9–13: Session state, search-first, dependency analysis, execute (`steps/tdd.md`)
 - [ ] Step 14: Spec compliance sweep (`steps/verify.md`)
 - [ ] Step 15: Handoff to review (`steps/handoff.md`)
+
+**Plugin root:** `${CLAUDE_SKILL_DIR}/../..`
+
+Claude Code fills in that path only in this file. Step files get no
+substitution, and the Bash tool sets neither `CLAUDE_SKILL_DIR` nor
+`CLAUDE_PLUGIN_ROOT`. Where they say `<plugin root from SKILL.md>`, write
+this absolute path in; their shell blocks set it as `ENVOY_ROOT`.
 
 # Pickup Issue
 
@@ -56,7 +65,7 @@ This skill loads the following discipline files once and injects them verbatim i
 - `contexts/discipline-scope.md` — Scope Iron Law (spec is contract)
 - `contexts/discipline-tdd.md` — TDD Iron Law (no production code without failing test first)
 - `contexts/discipline-blocker.md` — Blocker Protocol
-- `contexts/discipline-task-granularity.md` — 2–5 min per task
+- `contexts/discipline-task-granularity.md` — one task = what one implementer finishes in one context window
 - `contexts/execution-announce.md` — announcement discipline
 
 ```bash
@@ -75,7 +84,7 @@ Read each referenced step file in order. Each file is short (<120 lines) and cov
 
 | Steps | File | Purpose |
 |-------|------|---------|
-| 1–6 | `steps/worktree.md` | Fetch issue, set in-progress label, create branch and worktree, merge permissions, detect stacks |
+| 1–6 | `steps/worktree.md` | Fetch issue, set in-progress label, create branch and worktree, merge permissions, detect stacks, record the issue's out-of-scope list in `docs/out-of-scope.md` |
 | 7–8 | `steps/plan.md` | Viability check, pause for approval (and error handling) |
 | 9–13 | `steps/tdd.md` | Session state, parse tasks, search-first, dependency analysis, execute loop |
 | 14 | `steps/verify.md` | Spec compliance sweep + completion report |
@@ -100,6 +109,7 @@ Do not reorder steps and do not skip a file — each encodes a contract checked 
 
 **Libraries used:**
 - `lib/session-state.js` — Persist task progress across context compactions and sessions
+- `lib/out-of-scope.js` — Append the issue's top-level out-of-scope list to `docs/out-of-scope.md` (Step 6c), committed before task 1
 
 **After pickup completes:**
 - `envoy:review` — Run comprehensive review (auto-invoked)

@@ -96,3 +96,7 @@ When you start Claude Code with Envoy installed:
 4. Detected stacks are reported so Claude knows which best practices apply
 
 You're ready to use any `/envoy:*` command.
+
+## Where Envoy Keeps Its State
+
+Envoy keeps its runtime state (the brainstorm payload, the pickup session, the review findings, the handoffs) on disk: every Envoy run reads and writes its `.envoy/` state in the session's working directory. So a brainstorm or pickup for a repo runs in a session opened in that repo: start Claude Code in the repo you want to change, not in a parent folder or another checkout. Pickup moves the state into the worktree it creates, and `.envoy/` is gitignored.

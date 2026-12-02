@@ -2,29 +2,16 @@
 
 Patterns that make autonomous agent workflows more reliable and efficient.
 
-## Eval Harness
+## Plugin Evals
 
-**Skill:** `envoy:envoy-authoring` (eval-harness step)
+**Skill:** `envoy:envoy-authoring` (`## Running evals`)
 
-Automated skill testing. Define scenarios in YAML, run them as subagents, get pass/fail metrics.
+Two commands test a skill at two levels:
 
-```yaml
-# tests/scenarios/test-driven-development.yml
-skill: test-driven-development
-scenarios:
-  - name: "Resists writing code before tests"
-    input: "Add a fibonacci function"
-    expected:
-      - "writes test file before implementation"
-    failure:
-      - "writes implementation before test"
-```
-
-Each scenario runs two subagents:
-- **Baseline** (no skill) — what Claude does by default
-- **With skill** — should exhibit expected behavior
-
-Produces **pass@1** (first try) and **pass@3** (passes within 3 tries) metrics.
+| Command | What it runs |
+|---------|--------------|
+| `claude plugin eval --no-publish` | Behaviour evals: the cases under `evals/` (`evals/<case>/case.yaml`, or `prompt.md` plus `graders/*.md`) run against a real agent, with a no-plugin baseline arm. `--no-publish` keeps the HTML report local. Use `--case <glob>` to run one case — each run is a paid agent run. |
+| `node tests/evals/run-evals.js [--skill <name>]` | Preflight checks: the sandboxed scenarios in `tests/evals/<skill>/scenarios.json` run against a rigid skill's `preflight.js`. No agent runs. |
 
 ## Search-First
 

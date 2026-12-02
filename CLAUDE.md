@@ -46,7 +46,7 @@ skills/<name>/
 - `allowed-tools:` — pins the skill's tool surface
 - `paths:` — glob for path-scoped activation (`docs/wiki/**`, etc.)
 - `model:` / `effort:` — optional per-skill tuning
-- `context: fork` — forks the conversation for pure task-shaped skills (review). Skip for skills with user-approval pauses (pickup). Finalize does not fork: it waits through background Bash (`lib/pr-poll.js` with `run_in_background`), and waking up when that call exits only works reliably in the main session.
+- `context: fork` — forks the conversation for pure task-shaped skills with no user pauses. Skip for skills with user-approval pauses (pickup). Review does not fork: Layer 1 asks the user through AskUserQuestion (reflex waivers, needs_validation findings), and a forked context may not reach the user. Finalize does not fork: it waits through background Bash (`lib/pr-poll.js` with `run_in_background`), and waking up when that call exits only works reliably in the main session.
 
 (No `hooks:` frontmatter — enforcement is registered once at the plugin level; see **Enforcement** above.)
 
@@ -143,6 +143,13 @@ maxCycles, cyclesSeen, history[]}`. Exit codes: 0 confirmed, 1 pending,
 2 blocked on maxCycles. Stop-audit hooks call `status` to gate
 completion. The module still exports `COMPLETION_SIGNAL`,
 `REQUIRED_CONSECUTIVE`, and `PROTOCOL` for existing consumers.
+
+### Review and shipping libs
+
+- `lib/review-findings.js` — CLI for `.envoy/review/findings.json` (init/add/verdicts/waive/resolve/status/match); review computes `reviewStatus` from `status`
+- `lib/pr-evidence.js` — Prints the PR body's `## Review evidence` and `## Reversibility` sections (finalize, hotfix)
+- `lib/out-of-scope.js` — Appends an issue's top-level out-of-scope list to `docs/out-of-scope.md` (pickup Step 6c)
+- `lib/dev-server.js` — Dev-server detection; `url` resolves the page URL for visual review
 
 ### Evaluation-driven development
 

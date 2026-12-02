@@ -168,17 +168,36 @@ Just `cd` to the worktree directory — each is independent.
 
 ## Cleanup
 
-After merging the feature branch, remove the worktree:
+After merging the feature branch, remove the worktree. A forced worktree removal deletes untracked and modified files without a word, and even a plain removal deletes ignored files, so check first, list what would be lost, and ask.
 
 ```bash
-# From main repo
-git worktree remove .worktrees/<branch-name>
+# From the main repo
+MAIN_REPO=$(git worktree list --porcelain | sed -n 's/^worktree //p' | head -n 1)
+WORKTREE_PATH="$MAIN_REPO/.worktrees/<branch-name>"
 
-# Or force remove if dirty
-git worktree remove --force .worktrees/<branch-name>
+# 1. Only registered worktrees inside .worktrees/ may be removed (exit 1 prints the reason)
+node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" removable "$MAIN_REPO" "$WORKTREE_PATH"
+
+# 2. List uncommitted work and ignored files (ignored files print as `ignored: <path>`;
+#    node_modules/, .envoy-tasks/ and .claude/ files identical to the main checkout's
+#    copy are left out; other .claude/ and all .envoy/ files are listed; prints
+#    nothing when clean)
+node "${CLAUDE_SKILL_DIR}/../../lib/worktree-state.js" changes "$WORKTREE_PATH"
 ```
 
-Then optionally delete the branch:
+- **`removable` exits 1:** STOP. Do not remove anything and do not suggest a removal command; report the reason.
+- **`changes` prints nothing (clean):** remove without `--force`:
+  ```bash
+  git worktree remove "$WORKTREE_PATH"
+  ```
+  A non-zero exit (locked worktree, submodule, a file changed since the listing): STOP and report the git error. Never escalate to `--force` on your own, and do not delete the branch.
+- **`changes` exits non-zero:** STOP and report the error.
+- **`changes` prints paths:** STOP. Print the list, then ask through `AskUserQuestion` whether to delete those files with the worktree. On "no", keep the worktree and do not delete the branch; stop here. Only after the user says yes, force the removal; `ENVOY_OVERRIDE=1` passes the git guard and is used only because the user said yes:
+  ```bash
+  ENVOY_OVERRIDE=1 git worktree remove --force "$WORKTREE_PATH"
+  ```
+
+After a successful removal only, optionally delete the branch:
 
 ```bash
 git branch -d feature/<branch-name>

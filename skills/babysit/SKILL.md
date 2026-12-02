@@ -79,7 +79,7 @@ pass — each babysit invocation is a fresh process, so the count is persisted t
 
 ```bash
 node -e '
-  const { shouldReTrigger, formatHandoffMessage, loadRetriggerCount, saveRetriggerCount } = require("lib/coderabbit-retrigger.js");
+  const { shouldReTrigger, formatHandoffMessage, loadRetriggerCount, saveRetriggerCount } = require("${CLAUDE_SKILL_DIR}/../../lib/coderabbit-retrigger.js");
   const snap = JSON.parse(process.env.SNAP);
   const pr = process.env.PR;
   const priorCount = loadRetriggerCount(process.cwd(), pr);
@@ -96,7 +96,7 @@ node -e '
 
 - `action: "retrigger"` — `gh pr comment "$PR" --body "@coderabbitai review"`, then
   immediately persist the increment:
-  `node -e 'require("lib/coderabbit-retrigger.js").saveRetriggerCount(process.cwd(), process.env.PR, Number(process.env.NEXT_COUNT))' PR="$PR" NEXT_COUNT="$NEXT_COUNT"`
+  `node -e 'require("${CLAUDE_SKILL_DIR}/../../lib/coderabbit-retrigger.js").saveRetriggerCount(process.cwd(), process.env.PR, Number(process.env.NEXT_COUNT))' PR="$PR" NEXT_COUNT="$NEXT_COUNT"`
 - `action: "capped"` — already used the 2-re-trigger cap for THIS PR, persisted
   across every babysit pass since the count survives `/loop` iterations on disk;
   skip re-triggering, move to the next rule.

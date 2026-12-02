@@ -7,3 +7,4 @@
 .claude/scheduled_tasks.lock
 docs/costs/reports/
 .envoy-tasks/
+.DS_Store

@@ -133,6 +133,51 @@ test('hotfix heredoc is quoted (no command substitution from Claude-filled text)
   assert.ok(/printf[^\n]*Closes #%s[^\n]*"\$ISSUE_NUMBER"/.test(step5), 'issue number injected via printf');
 });
 
+section('review evidence + reversibility come before the trail (#100 task-21)');
+
+const EVIDENCE = 'node "${CLAUDE_SKILL_DIR}/../../lib/pr-evidence.js" --pr-body "$(git rev-parse --show-toplevel)"';
+
+/** The chain line that appends pr-evidence must sit immediately before the compliance line. */
+function assertEvidenceBeforeTrail(step, bodyPath, extraArgs = '') {
+  const lines = step.split('\n');
+  const evidenceLine = `${EVIDENCE}${extraArgs} >> ${bodyPath} &&`;
+  const i = lines.indexOf(evidenceLine);
+  assert.ok(i !== -1, `missing chain line: ${evidenceLine}`);
+  assert.strictEqual(lines[i + 1], `${CMD} >> ${bodyPath} &&`, 'the compliance line follows the evidence line directly');
+}
+
+test('finalize Step 2 appends pr-evidence directly before the compliance trail', () => {
+  assertEvidenceBeforeTrail(stepText(FINALIZE_SKILL, '### Step 2'), '.envoy/finalize/pr-body.md');
+});
+
+test('hotfix Step 5 appends pr-evidence with --verification directly before the compliance trail', () => {
+  assertEvidenceBeforeTrail(
+    stepText(HOTFIX_SKILL, '### Step 5'),
+    '.envoy/hotfix/pr-body.md',
+    ' --verification .envoy/hotfix/verification.md'
+  );
+});
+
+test('neither skill carries a Test Plan block or empty test check boxes', () => {
+  for (const dir of ['finalize', 'hotfix']) {
+    const base = path.join(ROOT, 'skills', dir);
+    const files = fs.readdirSync(base, { recursive: true }).filter((f) => /\.(md|json|js)$/.test(f));
+    for (const f of files) {
+      const text = fs.readFileSync(path.join(base, f), 'utf8');
+      assert.ok(!/Test Plan/.test(text), `skills/${dir}/${f} mentions Test Plan`);
+      assert.ok(!/- \[ \] (Unit|E2E) tests pass/.test(text), `skills/${dir}/${f} has an empty test check box`);
+    }
+  }
+});
+
+test('finalize and hotfix prose name the evidence and reversibility sections', () => {
+  for (const [file, from] of [[FINALIZE_SKILL, '### Step 2'], [HOTFIX_SKILL, '### Step 5']]) {
+    const step = stepText(file, from);
+    assert.ok(/## Review evidence/.test(step), `${path.basename(path.dirname(file))}: mentions ## Review evidence`);
+    assert.ok(/## Reversibility/.test(step), `${path.basename(path.dirname(file))}: mentions ## Reversibility`);
+  }
+});
+
 section('(a) finalize ledger → ## Envoy trail, code block, cleanup pending');
 
 test('prints the heading and a fenced trail with cleanup pending', () => {

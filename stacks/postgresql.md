@@ -210,6 +210,24 @@ SELECT o.* FROM orders o JOIN temp_ids t ON o.id = t.id;
 - [ ] LIMIT used for large result sets
 - [ ] JSONB indexes exist for queried properties
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/*.sql`
+- `**/migrations/**`
+- `**/db/**`
+- `**/queries/**`
+- `**/pg_hba.conf`
+- `**/postgresql.conf`
+- `**/.pgpass`
+
+## One-Way Changes
+
+A change to a path that matches one of these globs is hard to undo after it ships, so `lib/pr-evidence.js` marks the PR `one-way: <reason>` in its `## Reversibility` section. One backticked glob per bullet, then a short reason; glob syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/migrations/**` — schema migration, needs a down-migration to undo, and a dropped column or rewritten row does not come back
+
 ## Resources
 
 - [PostgreSQL Documentation](https://www.postgresql.org/docs/)

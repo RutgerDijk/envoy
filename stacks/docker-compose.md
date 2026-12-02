@@ -312,6 +312,28 @@ COPY . .
 - [ ] Dependency layers cached in Dockerfile
 - [ ] Override file for development specifics
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/docker-compose*.yml`
+- `**/docker-compose*.yaml`
+- `**/compose*.yml`
+- `**/compose*.yaml`
+- `**/Dockerfile`
+- `**/Dockerfile.*`
+- `**/*.dockerfile`
+- `**/.dockerignore`
+- `**/docker-entrypoint*.sh`
+- `**/.env`
+
+## One-Way Changes
+
+A change to a path that matches one of these globs is hard to undo after it ships, so `lib/pr-evidence.js` marks the PR `one-way: <reason>` in its `## Reversibility` section. One backticked glob per bullet, then a short reason; glob syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/docker-compose.prod*.yml` — production compose file: a renamed volume or moved data mount leaves the existing data behind in the old volume, and a revert does not move it back
+- `**/docker-compose.prod*.yaml` — production compose file: a renamed volume or moved data mount leaves the existing data behind in the old volume, and a revert does not move it back
+
 ## Resources
 
 - [Docker Compose Documentation](https://docs.docker.com/compose/)

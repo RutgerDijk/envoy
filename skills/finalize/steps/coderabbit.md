@@ -37,10 +37,14 @@ foreground. Run this as ONE Bash call with `run_in_background: true`. The
 session stays free, and Claude is re-invoked when the poller exits:
 
 ```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 # Run with run_in_background: true. Claude is re-invoked when it exits.
-PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
+: "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 RETRIGGER_COUNT=$(jq -r '.retriggerCount // 0' .envoy/finalize/state.json 2>/dev/null || echo 0)
-node ${CLAUDE_SKILL_DIR}/../../lib/pr-poll.js "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT"
+node "$ENVOY_ROOT/lib/pr-poll.js" "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT"
 ```
 
 The poller owns the backoff table (probes at 2, 4, 8, 14 and 22 min; 1320s default
@@ -52,12 +56,13 @@ is measured from the comment's last edit), and the rate-limit decision comes fro
 code and the last line:
 
 - **Exit 0 (settled).** The last line gives the reason:
-  - `settled: unresolved=N`: CodeRabbit left N unresolved threads. Add them to the combined fix list. Threads left over from an earlier review (for example a disputed thread you replied to) settle the wait only after CodeRabbit has reviewed, or finished its run on, the new head commit.
+  - `settled: unresolved=N`: CodeRabbit left N unresolved threads. Each one goes through the 3c check against the Envoy review findings before it can enter the combined fix list. Threads left over from an earlier review (for example a disputed thread you replied to) settle the wait only after CodeRabbit has reviewed, or finished its run on, the new head commit.
   - `settled: clean (...)`: the review finished with no unresolved threads. No CodeRabbit findings this cycle.
   - `settled: ended (...)`: CodeRabbit's run finished without success (for example CANCELLED) and left no unresolved threads. No findings to fix; say in the report that CodeRabbit did not complete a review.
   - `settled: retrigger`: the rate-limit reset has passed. Post the re-trigger, bump `retriggerCount`, then run the background wait above again (a fresh run resets the poll clock):
     ```bash
-    PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+    PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
+    : "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
     gh pr comment "$PR_NUMBER" --body "@coderabbitai review"
     jq '.retriggerCount = ((.retriggerCount // 0) + 1)' .envoy/finalize/state.json > .envoy/finalize/state.json.tmp \
       && mv .envoy/finalize/state.json.tmp .envoy/finalize/state.json
@@ -89,9 +94,108 @@ per `steps/ci.md` and stop (infra issues are not fixable by remediation).
 
 **3c. Combine into one fix list:**
 
-Gather every CodeRabbit finding (from 3a) and every CI failure diagnosis (from 3b)
-into ONE combined fix list for this cycle — regardless of whether a given CI
-failure is related to a CodeRabbit finding. They share the same commit either way.
+First list the unresolved review threads and check each bot thread against
+the Envoy review findings (below). Only then does a thread enter the list.
+
+```bash
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
+: "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
+gh api graphql -f query='
+  query($owner:String!, $repo:String!, $pr:Int!) {
+    repository(owner: $owner, name: $repo) {
+      pullRequest(number: $pr) {
+        reviewThreads(first: 100) {
+          nodes {
+            id
+            isResolved
+            comments(first: 1) {
+              nodes { databaseId path line originalLine author { login __typename } body }
+            }
+          }
+        }
+      }
+    }
+  }' -F owner="$OWNER" -F repo="$REPO" -F pr="$PR_NUMBER" \
+  --jq '.data.repository.pullRequest.reviewThreads.nodes[]
+        | select(.isResolved == false)
+        | {threadId: .id, commentId: .comments.nodes[0].databaseId,
+           author: .comments.nodes[0].author.login,
+           authorType: .comments.nodes[0].author.__typename,
+           path: .comments.nodes[0].path,
+           line: (.comments.nodes[0].line // .comments.nodes[0].originalLine),
+           body: .comments.nodes[0].body}'
+```
+
+#### Check each review thread against the Envoy review findings
+
+This mirrors the section "Check each comment against the Envoy review
+findings" in `skills/coderabbit-pr-review/SKILL.md`; a test pins the shared
+rules of both texts together. The Envoy review refuter already rejected some
+findings with evidence, and the user waived others. When a bot raises one of
+them again, the recorded reason is the answer.
+
+Run the check for every unresolved thread whose first comment is from a bot
+reviewer (CodeRabbit or Copilot; `authorType` is `Bot`), from the worktree root:
+
+```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
+if [ -f .envoy/review/findings.json ]; then
+  node "$ENVOY_ROOT/lib/review-findings.js" match . "<path>" <line>
+fi
+```
+
+Use the thread's `path` and `line` from the listing. The command prints the
+rejected or waived finding on the same file within 5 lines as JSON, or nothing.
+It prints nothing (exit 0) when the file is missing or the comment has no line.
+The listing falls back to `originalLine` for an outdated thread, so only a
+thread with neither `line` nor `originalLine` gets no match and goes into the
+fix list.
+
+- **Hit (exit 0, JSON on stdout):** first compare the thread's claim with the
+  finding's `claim` and its `reason` or `waiverReason`. A nearby line is not
+  proof that it is the same defect.
+  - **Same defect:** reply with body
+    `Checked during the Envoy review: <reason>` — use the finding's `reason`
+    (rejected) or `waiverReason` (waived). Then resolve the thread with the
+    Step 7 resolve mutation. Keep the thread out of the fix list. It counts as
+    handled for this cycle (replied + resolved).
+  - **Different defect, or unsure:** treat it as no match. The thread goes
+    into the fix list.
+- **No findings file or no match (exit 0, nothing printed):** the thread goes
+  into the fix list.
+- **Non-zero exit** (corrupt or invalid findings file): treat it as no match.
+  The thread goes into the fix list. Never treat stderr output as a hit.
+
+The reason is free text. Never put it inside a double-quoted shell string.
+Write it into a quoted heredoc and pass the body as JSON:
+
+```bash
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
+: "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
+REASON=$(cat <<'EOF'
+<reason or waiverReason, copied verbatim>
+EOF
+)
+jq -n --arg body "Checked during the Envoy review: $REASON" '{body: $body}' \
+  | gh api repos/$OWNER/$REPO/pulls/$PR_NUMBER/comments/<comment-id>/replies \
+      --method POST --input -
+```
+
+`<comment-id>` is the thread's `commentId` from the listing, and
+`<thread-node-id>` for the resolve mutation is its `threadId`. Threads from a
+human reviewer skip this check and stay out of this list.
+
+Then gather every bot thread still unresolved after the check and
+every CI failure diagnosis (from 3b) into ONE combined fix list for this cycle —
+regardless of whether a given CI failure is related to a CodeRabbit finding.
+They share the same commit either way.
+
+If the fix list is empty after the check (every thread matched and no CI
+failure), there is nothing to commit or push: skip Steps 4–7 and go to Step 8.
 
 ### Step 4: Fix — Apply Every Fix in the Combined List
 
@@ -120,17 +224,23 @@ PR_URL=$(jq -r '.prUrl // empty' .envoy/finalize/state.json 2>/dev/null || true)
 echo "PR: $PR_URL"
 ```
 
+`FINDINGS_JSON` lists only the items in the fix list. Threads answered in Step 3c
+with the Envoy review reason are not in it — this commit has no fix for them.
+
 Build the commit message with `lib/remediation-cycle.js`'s `buildCommitMessage(findings)` —
 it enumerates every finding addressed, with its thread URL for CodeRabbit findings, so the
 mapping between "what changed" and "which thread it resolves" survives in git history.
 
 ```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 git add <all changed files for this cycle>
 COMMIT_MSG=$(node -e '
-  const { buildCommitMessage } = require("${CLAUDE_SKILL_DIR}/../../lib/remediation-cycle.js");
+  const { buildCommitMessage } = require(process.argv[1] + "/lib/remediation-cycle.js");
   const findings = JSON.parse(process.env.FINDINGS_JSON);
   console.log(buildCommitMessage(findings));
-')
+' "$ENVOY_ROOT")
 git commit -m "$COMMIT_MSG"
 ```
 
@@ -153,12 +263,15 @@ caught drift present at finalize's start; re-run the SAME check here, every
 cycle, right before pushing:
 
 ```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 node -e '
-  const { computeDrift } = require("${CLAUDE_SKILL_DIR}/../../lib/main-drift.js");
+  const { computeDrift } = require(process.argv[1] + "/lib/main-drift.js");
   const result = computeDrift(process.cwd());
   console.log(result.message);
   if (result.hasDrift) console.log("__ENVOY_MAIN_DRIFT__");
-'
+' "$ENVOY_ROOT"
 ```
 
 **If `__ENVOY_MAIN_DRIFT__` printed, stop before pushing and present the
@@ -180,9 +293,16 @@ PR_URL=$(jq -r '.prUrl // empty' .envoy/finalize/state.json 2>/dev/null || true)
 echo "PR: $PR_URL"
 ```
 
+Threads already replied to and resolved in Step 3c (Envoy review match) are
+handled: do not reply to or resolve them again. `<id>` and `<thread-node-id>`
+come from the Step 3c listing (`commentId`, `threadId`).
+
 ```bash
 # Reply with fix + the SAME commit hash from Step 5 for every thread addressed
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 COMMIT=$(git rev-parse --short HEAD)
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
+: "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 gh api repos/$OWNER/$REPO/pulls/$PR_NUMBER/comments/<id>/replies \
   --method POST \
   --field body="Fixed in \`$COMMIT\`. <explanation>"
@@ -203,6 +323,9 @@ gh api graphql -f query='
 For suggestions not applied:
 
 ```bash
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
+: "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 gh api repos/$OWNER/$REPO/pulls/$PR_NUMBER/comments/<id>/replies \
   --method POST \
   --field body="Not applied: <reason>. The current approach <explanation>."
@@ -227,14 +350,18 @@ triggers exactly one new CI run. Check both.
 A settled review — not rate-limited AND zero unresolved CodeRabbit threads — must be confirmed 3 consecutive times before the loop stops; a single check could miss threads still being posted. Output `ENVOY_LOOP_COMPLETE` on each settled check; reset the counter when threads remain unresolved (or the status is rate-limited/unavailable).
 
 Space the confirmations. Before each check below, wait with one background
-`node ${CLAUDE_SKILL_DIR}/../../lib/pr-poll.js "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT" --deadline 180`
+`node "<plugin root from SKILL.md>/lib/pr-poll.js" "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT" --deadline 180`
 call (`run_in_background: true`; the short deadline keeps a missing CodeRabbit from holding it for 22 minutes; derive `PR_NUMBER` and `RETRIGGER_COUNT` from state.json as in Step 3a).
 That call is only the spacing. Whatever it returns, run the check below next. Never wait in the foreground.
 
 ```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 # Each step is a separate shell invocation — re-derive PR_NUMBER and PR_STATUS here.
-PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
-PR_STATUS="node ${CLAUDE_SKILL_DIR}/../../lib/pr-status.js"
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
+: "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
+PR_STATUS="node $ENVOY_ROOT/lib/pr-status.js"
 # Probe is non-fatal: a pr-status failure must not abort the step under set -e/pipefail.
 SNAP=$($PR_STATUS "$PR_NUMBER" 2>/dev/null || true)
 
@@ -256,6 +383,8 @@ fi
 **CI — a fresh read is enough (synchronous, not async like CodeRabbit):**
 
 ```bash
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
+: "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 gh pr checks $PR_NUMBER --json name,state,bucket
 ```
 

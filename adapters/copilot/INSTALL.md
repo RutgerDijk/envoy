@@ -161,6 +161,7 @@ envoy/adapters/copilot/
     │   └── application-insights.instructions.md
     └── agents/
         ├── code-reviewer.agent.md
+        ├── finding-refuter.agent.md
         ├── security-auditor.agent.md
         └── test-writer.agent.md
 ```

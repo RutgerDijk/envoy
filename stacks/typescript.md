@@ -252,6 +252,28 @@ function addItem(item: string, list: string[] = []) {
 - [ ] Error types are defined and thrown
 - [ ] tsconfig.json has strict mode enabled
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/auth/**`
+- `**/session/**`
+- `**/middleware/**`
+- `**/middleware.ts`
+- `**/*.middleware.ts`
+- `**/*.controller.ts`
+- `**/*.routes.ts`
+- `**/server/routes/**`
+- `**/app/api/**`
+- `**/pages/api/**`
+- `**/migrations/**`
+- `**/config/*auth*`
+- `**/env.ts`
+- `**/package.json`
+- `**/package-lock.json`
+- `**/pnpm-lock.yaml`
+- `**/yarn.lock`
+
 ## Resources
 
 - [TypeScript Documentation](https://www.typescriptlang.org/docs/)

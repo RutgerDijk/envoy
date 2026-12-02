@@ -91,7 +91,7 @@ Save to `docs/plans/YYYY-MM-DD-<topic>.md` where topic is a short kebab-case nam
 
 ### Task Granularity Rules
 
-Each task = one logical unit (2–5 minutes to implement):
+Each task = one logical unit: what one implementer finishes in one context window, with its test commit and its implementation commit. A bigger task is split:
 
 | Good | Bad |
 |------|-----|

@@ -13,6 +13,7 @@
     "startedAt": { "type": "string" },
     "pid": { "type": "number" },
     "frontendDetected": { "type": "boolean" },
+    "securitySensitive": { "type": "boolean" },
     "detectedStacks": { "type": "array" }
   }
 }

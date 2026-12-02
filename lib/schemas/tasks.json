@@ -8,6 +8,18 @@
     "$schemaVersion": { "type": "string", "const": "1" },
     "issueNumber": { "type": "number" },
     "strategy": { "type": "string", "enum": ["sequential", "batch", "parallel"] },
+    "constraints": { "type": "array", "items": { "type": "string" } },
+    "outOfScope": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["item", "reason"],
+        "properties": {
+          "item": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
     "tasks": {
       "type": "array",
       "items": {
@@ -23,7 +35,8 @@
           "outOfScope": { "type": "array", "items": { "type": "string" } },
           "files": { "type": "array", "items": { "type": "string" } },
           "acceptance": { "type": "array", "items": { "type": "string" } },
-          "dependsOn": { "type": "array", "items": { "type": "string" } }
+          "dependsOn": { "type": "array", "items": { "type": "string" } },
+          "reviewFocus": { "type": "array", "items": { "type": "string" }, "maxItems": 5 }
         }
       }
     }

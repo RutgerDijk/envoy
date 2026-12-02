@@ -14,10 +14,14 @@ Do NOT wait in the foreground. Run this as ONE Bash call with `run_in_background
 The session stays free, and Claude is re-invoked when the poller exits:
 
 ```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 # Run with run_in_background: true. Claude is re-invoked when it exits.
 # CI: 15min max (synchronous checks, faster feedback loop than CodeRabbit).
-PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
-node ${CLAUDE_SKILL_DIR}/../../lib/pr-poll.js "$PR_NUMBER" --target ci --deadline 900
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
+: "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
+node "$ENVOY_ROOT/lib/pr-poll.js" "$PR_NUMBER" --target ci --deadline 900
 ```
 
 The poller owns the backoff table. It probes at once, then after 30, 60, 120, 240, 240
@@ -42,7 +46,11 @@ the exit code:
 ### Read CI Status (after the wait)
 
 ```bash
-PR_NUMBER=$(jq -r .prNumber .envoy/finalize/state.json)
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
+: "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
 # `gh pr checks` has no `conclusion` field: use `bucket` (pass|fail|pending|skipping|cancel).
 # It exits 8 while checks are pending/failing but still prints the JSON, so keep stdout
 # and validate it. A failed query yields an empty CHECKS and the counts become "unknown"
@@ -67,7 +75,7 @@ PENDING=$(count_checks "$PENDING_JQ")   # non-zero only after an exit-1 (deadlin
 echo "CI checks still pending: $PENDING"
 
 # Check the FULL SUITE NOT RUN marker BEFORE treating CI as failed or passed.
-PR_STATUS="node ${CLAUDE_SKILL_DIR}/../../lib/pr-status.js"
+PR_STATUS="node $ENVOY_ROOT/lib/pr-status.js"
 SNAP=$($PR_STATUS "$PR_NUMBER")   # ONE snapshot; both flags below read from it
 SUITE_NOT_RUN=$(echo "$SNAP" | jq -r '.ci.fullSuiteSkipped')
 SUITE_OWED=$(echo "$SNAP" | jq -r '.ci.fullSuiteOwed')
@@ -95,12 +103,17 @@ and no fix commit or push is pending from the CodeRabbit/CI loops. Otherwise ski
 those first.
 
 ```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 # Preconditions in the guard (fail closed): no failures, clean tree, nothing unpushed.
 AHEAD=$(git rev-list --count @{u}..HEAD 2>/dev/null) || AHEAD=""   # no upstream / error => not last step
 if [ "$SUITE_OWED" = "true" ] && [ "$FAILED" = "0" ] \
    && [ -z "$(git status --porcelain)" ] && [ "$AHEAD" = "0" ]; then
   FULL_CI_RC=0
-  node ${CLAUDE_SKILL_DIR}/../../lib/full-ci.js "$PR_NUMBER" || FULL_CI_RC=$?   # label + rerun
+  PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
+  : "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
+  node "$ENVOY_ROOT/lib/full-ci.js" "$PR_NUMBER" || FULL_CI_RC=$?   # label + rerun
   case "$FULL_CI_RC" in
     0) echo "full-ci rerun triggered — return to the Step 8 re-poll (the rerun is a whole run); do NOT compute FAILED from the stale CHECKS." ;;
     1) echo "full-ci helper: report only, do not loop (run in progress / no run / gh error). Report it and stop this CI step; retry on the next poll." ;;
@@ -112,12 +125,12 @@ elif [ "$SUITE_OWED" = "true" ]; then
 fi
 ```
 
-Exit codes: 0 = rerun triggered (re-poll CI); 1 = report only, do not loop; if the run is still in progress, retry on the next poll/pass; 2 = blocked after 3 cycles per head commit, which applies only once the PR is otherwise ready (exit 3 takes precedence over exit 2) — stop and surface to the user (unblock: `node ${CLAUDE_SKILL_DIR}/../../lib/loop-safeguards.js cleanup full-ci-$PR_NUMBER`); exit 3 = `NOT READY: <reason>` (CodeRabbit not yet resolved or the gate is not marker-only) — re-poll on the next pass, never a failure and never an escalation (no writes, no cycle consumed).
+Exit codes: 0 = rerun triggered (re-poll CI); 1 = report only, do not loop; if the run is still in progress, retry on the next poll/pass; 2 = blocked after 3 cycles per head commit, which applies only once the PR is otherwise ready (exit 3 takes precedence over exit 2) — stop and surface to the user (unblock: `node "<plugin root from SKILL.md>/lib/loop-safeguards.js" cleanup full-ci-$PR_NUMBER`); exit 3 = `NOT READY: <reason>` (CodeRabbit not yet resolved or the gate is not marker-only) — re-poll on the next pass, never a failure and never an escalation (no writes, no cycle consumed).
 
 **Bounded re-poll for exit 3 and exit 1:** there is no real "next pass" inside one finalize session, so
 re-poll at most 3 polls. Space each one with one background `pr-poll.js` call (`run_in_background: true`), then
 re-run the snapshot and this step. Pick the target from the NOT READY reason. If it names CodeRabbit, use
-`node ${CLAUDE_SKILL_DIR}/../../lib/pr-poll.js "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT" --deadline 180`
+`node "<plugin root from SKILL.md>/lib/pr-poll.js" "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT" --deadline 180`
 (the short deadline keeps a missing CodeRabbit from holding it for 22 minutes; `RETRIGGER_COUNT=$(jq -r '.retriggerCount // 0' .envoy/finalize/state.json 2>/dev/null || echo 0)`), whose first
 probe always waits 120s. Otherwise use the CI wait above. When only the gate is red, a `--target ci` wait settles
 at once and would not space the re-polls. Here any exit code or settle reason from the poller only counts as spacing.

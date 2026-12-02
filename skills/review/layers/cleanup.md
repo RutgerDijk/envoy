@@ -13,10 +13,11 @@ hardcode a stack-specific command:
 
 ```javascript
 // Envoy is a plugin: at review time CWD is the CONSUMER repo, which has no
-// lib/. Resolve against the plugin's own install dir via ${CLAUDE_SKILL_DIR}
-// (this skill's directory) — never a CWD-relative require (code-review
-// fix: MODULE_NOT_FOUND in any consumer repo).
-const { resolveTestCommands } = require('${CLAUDE_SKILL_DIR}/../../lib/test-commands');
+// lib/. Resolve against the plugin's own install dir: write in the absolute
+// Plugin root that review's SKILL.md shows (a layer file gets no variable
+// substitution) — never a CWD-relative require (code-review fix:
+// MODULE_NOT_FOUND in any consumer repo).
+const { resolveTestCommands } = require('<plugin root from SKILL.md>/lib/test-commands');
 const testCommands = resolveTestCommands(process.cwd());
 // .full mirrors only the FIRST detected stack (commands[0]) — a multi-stack
 // repo (e.g. dotnet + Playwright) needs every entry re-run, not just one
@@ -49,6 +50,7 @@ Agent({
   Then read each changed file in full to understand context.
 
   Remove the categories below IN ORDER. Edit files directly.
+  Before each category, check the tree is clean; if not, STOP (see Error Handling).
   Run tests after each category. Commit after each category.
 
   IMPORTANT:
@@ -169,8 +171,34 @@ git commit -m "refactor: remove dead code and unused imports"
 
 ## Error Handling for Cleanup
 
-If tests fail after any cleanup category: **revert that category's changes** and continue with the next category. Do not leave broken code.
+If tests fail after any cleanup category: **revert that category's changes** and continue with the next category. Do not leave broken code. Revert only the files that category changed, never the whole tree (the git guard blocks a whole-tree checkout).
+
+Before each category runs, the tree must be clean. Each category ends with a commit, so this is the normal case:
 
 ```bash
-git checkout -- .   # revert failed category
+git status --porcelain -uall
+```
+
+If this prints anything, **STOP** and report the listed files. Do not start the category: a revert after it would lose that earlier work.
+
+When the category's tests fail, every path that `git status --porcelain -uall` now lists belongs to that category. Revert each one by name, by its status code (never the whole tree, never a clean command):
+
+```bash
+git status --porcelain -uall
+```
+
+| Status | Meaning | Revert |
+|--------|---------|--------|
+| ` M`, ` D` | modified or deleted, not staged | `git checkout -- "<file>"` |
+| `M `, `MM`, `D ` | modified or deleted, staged | `git restore --source=HEAD --staged --worktree -- "<file>"` |
+| `A `, `AM` | new file, staged (not in HEAD) | `git rm --cached -- "<file>"`, then `rm -- "<file>"` |
+| `R  old -> new` | renamed | `git restore --source=HEAD --staged --worktree -- "<old>"`, then `git rm --cached -- "<new>"` and `rm -- "<new>"` |
+| `??` | untracked, created by the category | `rm -- "<file>"` |
+
+```bash
+git checkout -- "<file>"                                    # modified or deleted, not staged
+git restore --source=HEAD --staged --worktree -- "<file>"   # modified or deleted, staged
+git rm --cached -- "<new-file>"                             # staged new or renamed-to file
+rm -- "<new-file>"                                          # untracked or renamed-to file
+git status --porcelain -uall                                # must print nothing now
 ```

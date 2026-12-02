@@ -760,5 +760,58 @@ test('malformed stdin -> exit 0, no crash', () => {
   });
 });
 
+section('git-guard: third guard in the combined runner');
+
+test('HOOK_PROFILES lists git-guard in minimal, standard and strict', () => {
+  const { HOOK_PROFILES } = require(HOOK_RUNNER);
+  assert.deepStrictEqual(HOOK_PROFILES['git-guard'], ['minimal', 'standard', 'strict']);
+});
+
+test('combined runner blocks a git reset --hard event (exit 2) with the safe form', () => {
+  withTmp((tmp) => {
+    const r = runScript(BASH_GUARD_COMBINED, tmp, bashEvent('git reset --hard'));
+    assert.strictEqual(r.status, 2, `expected exit 2, got ${r.status}\n${r.stderr}`);
+    assert.ok(/git reset --hard/.test(r.stderr), r.stderr);
+    assert.ok(/git stash push -u/.test(r.stderr), r.stderr);
+  });
+});
+
+test('combined runner blocks a chained git push --force', () => {
+  withTmp((tmp) => {
+    const r = runScript(BASH_GUARD_COMBINED, tmp, bashEvent('npm test && git push --force'));
+    assert.strictEqual(r.status, 2, r.stderr);
+  });
+});
+
+test('combined runner allows git push --force-with-lease', () => {
+  withTmp((tmp) => {
+    const r = runScript(BASH_GUARD_COMBINED, tmp, bashEvent('git push --force-with-lease'));
+    assert.strictEqual(r.status, 0, r.stderr);
+  });
+});
+
+test('ENVOY_DISABLED_HOOKS=git-guard turns off only the git guard', () => {
+  withTmp((tmp) => {
+    const r = runScript(BASH_GUARD_COMBINED, tmp, bashEvent('git reset --hard'), { ENVOY_DISABLED_HOOKS: 'git-guard' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const c = runScript(BASH_GUARD_COMBINED, tmp, bashEvent('echo x > .eslintrc.json'), { ENVOY_DISABLED_HOOKS: 'git-guard' });
+    assert.strictEqual(c.status, 2, c.stderr);
+  });
+});
+
+test('git guard blocks under the minimal profile too', () => {
+  withTmp((tmp) => {
+    const r = runScript(BASH_GUARD_COMBINED, tmp, bashEvent('git clean -f'), { ENVOY_HOOK_PROFILE: 'minimal' });
+    assert.strictEqual(r.status, 2, r.stderr);
+  });
+});
+
+test('ENVOY_OVERRIDE=1 lets git reset --hard through the combined runner', () => {
+  withTmp((tmp) => {
+    const r = runScript(BASH_GUARD_COMBINED, tmp, bashEvent('git reset --hard'), { ENVOY_OVERRIDE: '1' });
+    assert.strictEqual(r.status, 0, r.stderr);
+  });
+});
+
 process.stdout.write(`\n\x1b[1m${passed} passed, ${failed} failed\x1b[0m\n`);
 process.exit(failed === 0 ? 0 : 1);

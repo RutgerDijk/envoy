@@ -52,7 +52,9 @@ const ORIGINALS = [
 const CONCERN_MARKERS = {
   'search-first': /search-first|Adopt.*Extend.*Compose.*Build|Decision Matrix/i,
   'writing-skills': /RED-GREEN-REFACTOR|Writing Skills for Envoy|Iron Law/i,
-  'eval-harness': /pass@1|pass@3|Eval Harness/i,
+  // task-25 (#100): the dead steps/eval-harness.md page is gone; SKILL.md
+  // documents plugin evals (`claude plugin eval`) in its place.
+  'eval-harness': /claude plugin eval --no-publish/,
   'pressure-test-scenarios': /Pressure Test Scenarios|Quick Fix Urgency/i,
   'dispatching-parallel-agents': /Dispatching Parallel Agents|agent-scratchpad/i,
 };
@@ -120,11 +122,34 @@ test('skills/envoy-authoring/steps/ exists with one file per original concern', 
   assert.ok(files.length >= 5, `expected at least 5 step files, found ${files.length}`);
 });
 
-section('all 5 original concerns are fully preserved in steps/ content');
+section('all 5 original concerns are covered by SKILL.md or steps/ content');
 for (const [concern, marker] of Object.entries(CONCERN_MARKERS)) {
-  test(`steps/ content covers "${concern}"`, () => {
-    const combined = allStepsContent();
+  test(`SKILL.md + steps/ content covers "${concern}"`, () => {
+    const combined = fs.readFileSync(MERGED_SKILL, 'utf8') + '\n\n' + allStepsContent();
     assert.ok(marker.test(combined), `expected steps/ content to match ${marker} for ${concern}`);
+  });
+}
+
+section('plugin evals replace the dead eval-harness page (#100 task-25)');
+test('steps/eval-harness.md no longer exists', () => {
+  assert.ok(
+    !fs.existsSync(path.join(MERGED_STEPS, 'eval-harness.md')),
+    'expected skills/envoy-authoring/steps/eval-harness.md to be deleted'
+  );
+});
+
+const EVAL_DOC_FILES = [
+  'skills/envoy-authoring/SKILL.md',
+  'docs/wiki/Advanced-Patterns.md',
+  'docs/wiki/Skills-Reference.md',
+  'README.md',
+];
+for (const rel of EVAL_DOC_FILES) {
+  test(`${rel} names both eval commands and no tests/scenarios/ path`, () => {
+    const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.ok(content.includes('claude plugin eval --no-publish'), `expected ${rel} to mention \`claude plugin eval --no-publish\``);
+    assert.ok(content.includes('node tests/evals/run-evals.js'), `expected ${rel} to mention \`node tests/evals/run-evals.js\``);
+    assert.ok(!content.includes('tests/scenarios'), `expected no tests/scenarios path in ${rel}`);
   });
 }
 

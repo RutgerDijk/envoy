@@ -5,7 +5,7 @@
  * steps/tdd.md (Step 9) and steps/verify.md embed shell snippets that update
  * .envoy/pickup/session.json through lib/session-state.js. They run in the
  * CONSUMER project's worktree, so they must resolve the lib from the plugin
- * root (CLAUDE_PLUGIN_ROOT / CLAUDE_SKILL_DIR), never a bare '../../lib'
+ * root ($ENVOY_ROOT, filled in from SKILL.md), never a bare '../../lib'
  * relative require, and must not depend on undefined variables. This test
  * extracts each snippet and executes it in a temp git repo.
  *
@@ -70,13 +70,14 @@ function seedRepo(branch) {
   return dir;
 }
 
+// Fill in ENVOY_ROOT the way the agent does from SKILL.md's Plugin root line.
+// Neither CLAUDE_PLUGIN_ROOT nor CLAUDE_SKILL_DIR reaches the Bash tool.
 function runSnippet(body, cwd) {
-  return execFileSync('bash', ['-c', body], {
-    cwd,
-    encoding: 'utf8',
-    timeout: 30000,
-    env: { ...process.env, CLAUDE_PLUGIN_ROOT: REPO_ROOT },
-  });
+  const filled = body.split('ENVOY_ROOT="<plugin root from SKILL.md>"').join(`ENVOY_ROOT="${REPO_ROOT}"`);
+  const env = { ...process.env };
+  delete env.CLAUDE_PLUGIN_ROOT;
+  delete env.CLAUDE_SKILL_DIR;
+  return execFileSync('bash', ['-c', filled], { cwd, encoding: 'utf8', timeout: 30000, env });
 }
 
 const readSession = dir =>
@@ -91,7 +92,7 @@ for (const file of ['tdd.md', 'verify.md']) {
     for (const { body } of sessionSnippets(file)) {
       assert.ok(!/require\(\s*['"`]\.\.\/\.\.\/lib/.test(body), 'bare ../../lib require found');
       assert.ok(!/require\(\s*['"`]\.\/lib/.test(body), 'bare ./lib require found');
-      assert.ok(/CLAUDE_PLUGIN_ROOT|CLAUDE_SKILL_DIR/.test(body), 'snippet must use the plugin root');
+      assert.ok(/node "\$ENVOY_ROOT\/lib\/session-state\.js"/.test(body), 'snippet must use the plugin root via $ENVOY_ROOT');
     }
   });
 

@@ -138,6 +138,27 @@ test('a corrupt session file fails (exit 1) with the path, and is left untouched
   assert.strictEqual(fs.readFileSync(file, 'utf8'), '{nope');
 });
 
+test('sync puts an out-of-order tasks file into dependsOn order (#100 task-17)', () => {
+  const dir = seed({
+    sessionTasks: [{ id: 't1', name: 'One', status: 'done' }, { id: 't2', name: 'Two', status: 'pending' }],
+    issueTasks: [{ id: 't2', title: 'Two', dependsOn: ['t1'] }, { id: 't1', title: 'One' }],
+  });
+  const r = cli(dir, 'sync');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(read(dir).tasks.map((t) => [t.id, t.status]), [['t1', 'done'], ['t2', 'pending']]);
+});
+
+test('sync with a cyclic tasks file warns, keeps file order and still succeeds (#100 task-17)', () => {
+  const dir = seed({
+    sessionTasks: [{ id: 't1', name: 'One', status: 'done' }],
+    issueTasks: [{ id: 't2', title: 'Two', dependsOn: ['t1'] }, { id: 't1', title: 'One', dependsOn: ['t2'] }],
+  });
+  const r = cli(dir, 'sync');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(/warning/i.test(r.stdout + r.stderr) && /cycle/i.test(r.stdout + r.stderr), r.stdout + r.stderr);
+  assert.deepStrictEqual(read(dir).tasks.map((t) => [t.id, t.status]), [['t2', 'pending'], ['t1', 'done']]);
+});
+
 test('lib/session-state.js starts with a node shebang', () => {
   assert.ok(fs.readFileSync(LIB, 'utf8').startsWith('#!/usr/bin/env node'));
 });

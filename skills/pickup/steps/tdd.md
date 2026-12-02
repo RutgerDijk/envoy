@@ -7,7 +7,10 @@ Session state lives in `.envoy/pickup/session.json` (schema `lib/schemas/session
 Update the file only through the `lib/session-state.js` CLI. Run from the worktree root — it sets the branch from git and reconciles the tasks with `.envoy-tasks/<issue>.json` again:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}/lib/session-state.js" sync
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
+node "$ENVOY_ROOT/lib/session-state.js" sync
 ```
 
 During the execute loop, record progress the same way (`task <id> <pending|in_progress|done|blocked> [summary]`, `decision <note>`). Exit 1 means the file is corrupt or schema-invalid: stop and surface the error rather than recreating the file. Exit 64 is a usage error.
@@ -73,11 +76,16 @@ files overlap (same file, or a directory scope containing it; paths are
 normalized and compared case-insensitively). If you choose parallel, the
 tasks in that conflict list MUST fall back to batch: run them one after
 another, never concurrently, and pass their ids to `--exclude` in Step 13
-so they are not registered as active parallel agents. Those batched tasks
-run after the parallel wave completes, one after another —
-never alongside the parallel group. Only tasks absent from the conflict
-list run in parallel. The list is computed whatever
+so they are not registered as active parallel agents. Only tasks absent
+from the conflict list run in parallel. The list is computed whatever
 `tasks.strategy` says — the strategy is chosen here, not in the tasks file.
+
+**Dependencies gate every wave.** A parallel wave or a batch may contain
+only ready tasks: tasks whose `dependsOn` are all done (Step 13 prints them
+with `--ready`). In each round, the ready batched tasks run
+after the parallel wave completes, one after another — never alongside the parallel
+group. A task whose dependency is in the batch or excluded waits until that
+dependency is done, even when its own files are disjoint.
 
 Choose a strategy — sequential, batch, or parallel — and state rationale before proceeding.
 
@@ -88,7 +96,10 @@ the shared scratchpad FIRST, from the worktree root, before dispatching
 any implementer — excluding the tasks Step 12 moved to batch:
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/preflight.js --init-scratchpad --exclude '<batched-id>,<batched-id>'
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
+node "$ENVOY_ROOT/skills/pickup/preflight.js" --init-scratchpad --exclude '<batched-id>,<batched-id>'
 ```
 
 (omit `--exclude` when nothing was batched). It initializes unconditionally
@@ -100,20 +111,48 @@ registered agent per parallel task, id = task id, scoped to that task's
 `files`, and posts a `conflict` for every remaining overlap (reported by
 `getConflicts`). Each parallel implementer's prompt then carries its
 `formatBriefing` output and the post/done commands (see `prompts.md`).
-The excluded (batched) tasks run after the parallel wave completes, one
-after another, never alongside the parallel group.
+The excluded (batched) tasks of each round run after the parallel wave
+completes, one after another, never alongside the parallel group.
 Under strategy sequential or batch, create no scratchpad — do not run the
 init command. An unrecognized argument exits 2 without touching session
 state.
 
-For each task:
+**Dispatch only ready tasks, in rounds.** Preflight orders the list with
+`orderByDependencies` (a cycle or unknown id is fatal there), but that order
+does not survive parallel or batch scheduling. Before each round, print the
+ready set from the worktree root:
+
+```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
+node "$ENVOY_ROOT/skills/pickup/preflight.js" --ready
+```
+
+It prints one task id per line: the tasks not `done` in session state whose
+`dependsOn` are all `done`. It prints nothing when all tasks are done — go
+to the handoff. It only reads; exit 1 means an unreadable session or tasks
+file: stop and surface the error.
+
+- A round dispatches only ready tasks. Under parallel, the ready tasks that
+  are not batched form one parallel wave, then the ready batched tasks run
+  one after another. Under sequential or batch, run the ready tasks one
+  after another.
+- After each wave, mark its tasks `done` (item 8), then recompute: run
+  `--ready` again. Never recompute while a wave is still running.
+- A `blocked` task stays listed until the Blocker Protocol settles it; do
+  not dispatch it again on its own.
+- If `--ready` lists only `blocked` tasks, nothing can move: stop and ask the user.
+
+For each task in a round:
 
 1. Announce: `Task N: <name> (N/Total)`
 2. Dispatch implementer agent (see `prompts.md`). Build its payload with
-   `lib/task-payload.js`: `buildTaskSlice(task)` for the full task
+   `lib/task-payload.js`: `buildTaskSlice(task, payload)` for the full task
    specification (structured `intent`/`behavior`/`files`/`acceptance`/
-   `contracts`/`outOfScope` fields per `lib/schemas/tasks.json` — never
-   an ad-hoc format) plus `buildSiblingIndex(allTasks, task.id)` for a
+   `contracts`/`outOfScope`/`reviewFocus` fields per `lib/schemas/tasks.json`
+   plus the payload's issue-wide `constraints` — never an ad-hoc format)
+   plus `buildSiblingIndex(allTasks, task.id)` for a
    one-line-per-task index of siblings. Siblings never get their full
    spec injected — only id + title. Also fill `${RESOLVED_TEST_COMMAND}`
    from preflight's `### Test Command` output — the concrete filtered
@@ -121,12 +160,12 @@ For each task:
    narrowest command yourself" instruction when not; never default to
    the full suite. Assemble the prompt with `buildAgentPrompt` — write
    the sections as params (mapping in `prompts.md`) and run
-   `node ${CLAUDE_SKILL_DIR}/../../lib/context-budget.js build <params.json> --tier <tier> --task <id> --issue <n>`
+   `node "<plugin root from SKILL.md>/lib/context-budget.js" build <params.json> --tier <tier> --task <id> --issue <n>`
    with the task's tier from preflight's `### Complexity` table. It runs
    `checkBudget` (Iron Laws excluded as fixed overhead); over budget, it
    trims Reference first, then Context, and records the trim in the
-   ledger. Write each section as a plain markdown file in `D=$(mktemp -d)` (recipe in `prompts.md`) and dispatch the implementer with everything the CLI prints after `===== PROMPT =====`, pasted unchanged — never a pointer-only prompt, which bypasses `contract.json`'s Iron-Law invariant. The model tier is advisory
-   only.
+   ledger. Write each section as a plain markdown file in `D=$(mktemp -d)` (recipe in `prompts.md`) and dispatch the implementer with everything the CLI prints after `===== PROMPT =====`, pasted unchanged — never a pointer-only prompt, which bypasses `contract.json`'s Iron-Law invariant. The implementer
+   dispatches with `model: "opus"`; both reviewers with `model: "sonnet"`.
 3. Once the implementer completes, dispatch BOTH reviewers — spec
    compliance and code quality — **in the same message/turn**, so they
    run concurrently. Both are read-only (review-only prompts, no
@@ -151,21 +190,39 @@ For each task:
    point can't be reconciled by that split, don't silently pick a
    side — raise it to the user and wait for a decision before
    dispatching the fix round.
-5. If the merged list has issues: dispatch ONE fix round to the
-   implementer with the full merged list (not two separate
-   fix-and-re-review cycles).
-6. If fixes were made: re-review, but ONLY with the reviewer(s) whose
-   findings were addressed and remain relevant to re-check — this
-   mirrors the "failed reviewer only" re-review rule already used
-   across this pickup run's task loop (e.g., if only the code-quality
-   reviewer raised issues, only code-quality re-reviews; don't re-run a
-   reviewer that already approved).
+5. **Fix rounds — at most three.** A round is one fix by the implementer
+   plus the re-review of the findings still open. If the merged list has issues, send
+   the full merged list of open findings to the implementer as one fix
+   round (not two separate fix-and-re-review cycles):
+   - **Round 1 and round 2** go to the same implementer agent — continue
+     it with `SendMessage` (its agent ID from the dispatch), so it keeps
+     its context of the task.
+   - **Round 3** goes to a fresh implementer with no history: a new
+     Agent dispatch with `model: "opus"`, its prompt built by the same
+     `context-budget.js build` recipe as step 2 (full task slice, sibling
+     index, Iron Laws) plus the findings still open — not the earlier
+     rounds' transcript.
+   - **After round 3**, if a re-review still reports open findings,
+     pickup stops and asks the user through `AskUserQuestion` — never a
+     fourth round. List the findings still open and offer options
+     such as: fix them by hand, waive them with a reason, or remove the
+     task from scope through the Blocker Protocol. Wait for the answer.
+6. **Re-review after each fix round** covers only the findings still
+   open and runs only the reviewer(s) that raised them — this mirrors
+   the "failed reviewer only" re-review rule used across this pickup
+   run's task loop (e.g., if only the code-quality reviewer raised
+   issues, only code-quality re-reviews; don't re-run a reviewer that
+   already approved). Give that reviewer the open findings and the new
+   diff. A finding it confirms fixed is closed; one it reports again
+   stays open for the next round.
 7. Commit.
-8. Update session state and progress: `[===-------] N/Total tasks complete`
+8. Mark the task `done` in session state (`session-state.js task <id> done`,
+   as in Step 9 — `--ready` reads it) and update progress: `[===-------] N/Total tasks complete`
 
 This collapses the critical path from five serial agent turns
 (implementer → spec-review → fix → quality-review → fix) to roughly
-three (implementer → reviewers-concurrently → one fix round),
+three (implementer → reviewers-concurrently → a fix round, at most
+three rounds),
 without weakening review — both reviewers still see the full diff and
 the full task spec, just not each other's turn to wait on.
 

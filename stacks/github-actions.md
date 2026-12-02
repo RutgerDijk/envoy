@@ -357,6 +357,25 @@ jobs:
 - [ ] Reusable workflows for common patterns
 - [ ] Path filters to avoid unnecessary runs
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `.github/workflows/**`
+- `.github/actions/**`
+- `**/action.yml`
+- `**/action.yaml`
+- `.github/dependabot.yml`
+- `.github/CODEOWNERS`
+
+## One-Way Changes
+
+A change to a path that matches one of these globs is hard to undo after it ships, so `lib/pr-evidence.js` marks the PR `one-way: <reason>` in its `## Reversibility` section. One backticked glob per bullet, then a short reason; glob syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `.github/workflows/*release*` — release workflow: it publishes a release and tag on merge, and a revert does not unpublish them for users who already pulled
+- `.github/workflows/*deploy*` — deploy workflow: it deploys on merge, and the deploy reaches production before a revert can
+- `.github/workflows/*publish*` — publish workflow: it publishes a package version on merge, and a revert cannot reuse or unpublish that version
+
 ## Resources
 
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)

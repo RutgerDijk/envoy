@@ -277,6 +277,33 @@ options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
 - [ ] Refresh tokens stored securely
 - [ ] Clock skew configured appropriately
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/auth/**`
+- `**/identity/**`
+- `**/oauth/**`
+- `**/*jwt*`
+- `**/*AccessToken*`
+- `**/*RefreshToken*`
+- `**/*TokenService*`
+- `**/*TokenProvider*`
+- `**/*TokenHandler*`
+- `**/*TokenValidat*`
+- `**/*oauth*`
+- `**/*oidc*`
+- `**/*claims*`
+
+## One-Way Changes
+
+A change to a path that matches one of these globs is hard to undo after it ships, so `lib/pr-evidence.js` marks the PR `one-way: <reason>` in its `## Reversibility` section. One backticked glob per bullet, then a short reason; glob syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/keys/**` — key material change, a rotated or deleted key cannot be restored from git
+- `**/*.pem` — key or certificate change, clients pin or cache it and tokens signed with the old key stop validating
+- `**/*SigningKey*.json` — signing key configuration, tokens signed with the old key stop validating
+- `**/jwks.json` — published JSON Web Key Set, relying parties cache the keys it lists
+
 ## Resources
 
 - [ASP.NET Core Authentication](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/)

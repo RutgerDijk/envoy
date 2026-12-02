@@ -258,6 +258,37 @@ function App({ user }: { user: User }) {
 - [ ] Forms use controlled components
 - [ ] Accessibility attributes present (aria-*, role)
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/auth/**`
+- `**/AuthProvider.tsx`
+- `**/AuthContext.tsx`
+- `**/useAuth.ts`
+- `**/useAuth.tsx`
+- `**/session/**`
+- `**/ProtectedRoute.tsx`
+- `**/RequireAuth.tsx`
+- `**/guards/**`
+- `**/api/client.*`
+- `**/apiClient.*`
+- `**/httpClient.*`
+- `**/vite.config.*`
+- `**/package.json`
+- `**/package-lock.json`
+- `**/pnpm-lock.yaml`
+- `**/yarn.lock`
+
+## Debugging
+
+Layer checks for `envoy:systematic-debugging` Phase 1 (Gather Evidence). Check each layer boundary and note where the value first goes wrong.
+
+- **Browser console:** open DevTools and read the console for errors, warnings and failed React renders.
+- **Network tab:** find the failing request; check the URL, method, status code, request payload and headers.
+- **API response:** compare the API response body with the type the component expects (missing field, `null`, wrong shape).
+- Temporary log lines carry a `[DEBUG-<id>]` tag, for example `console.log('[DEBUG-142] cart', cart);`, so `git grep -n --untracked '\[DEBUG-142\]'` finds every one before the fix commit.
+
 ## Resources
 
 - [React Documentation](https://react.dev/)

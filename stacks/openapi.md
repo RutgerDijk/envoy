@@ -432,6 +432,15 @@ public class UsersController : ControllerBase
 - [ ] Tags used for endpoint grouping
 - [ ] OpenAPI spec exportable for client generation
 
+## One-Way Changes
+
+A change to a path that matches one of these globs is hard to undo after it ships, so `lib/pr-evidence.js` marks the PR `one-way: <reason>` in its `## Reversibility` section. One backticked glob per bullet, then a short reason; glob syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/openapi*.json` — published API contract, generated clients depend on it
+- `**/openapi*.yaml` — published API contract, generated clients depend on it
+- `**/openapi*.yml` — published API contract, generated clients depend on it
+- `**/swagger*.json` — published API contract, generated clients depend on it
+
 ## Resources
 
 - [Swashbuckle Documentation](https://github.com/domaindrivendev/Swashbuckle.AspNetCore)

@@ -21,13 +21,30 @@ Verify UI changes using Chrome DevTools MCP integration. Takes screenshots, chec
 
 ### Step 1: Start Application
 
-Envoy is a generic plugin — it does not assume a .NET+React layout. Detect
-and manage the dev server via `lib/dev-server.js`:
+Envoy is a generic plugin — it does not assume a .NET+React layout or a
+fixed port. Detect and manage the dev server via `lib/dev-server.js`:
+
+**1-url. Resolve the page URL.** Never hard-code a port.
+
+```bash
+APP_URL=$(node "${CLAUDE_SKILL_DIR}/../../lib/dev-server.js" url --allow-default)
+TARGET_URL="$APP_URL"
+```
+
+`resolveUrl` returns the `.envoy/visual.json` `url` when set; else
+`http://localhost:<port>` with the port read from the dev/start script
+(`--port`, `-p`, `PORT=`) or `vite.config.*` `server.port`; else the
+framework default port (Vite's, or Next's 3000) when the repo runs Vite or
+Next; else the first common port that answers a GET; else nothing.
+`--allow-default` returns the framework default even when no server
+answers there yet, so 1a and 1b can start the server on it. When the
+output is empty (null), ask the user for the URL through AskUserQuestion
+and use the answer as `APP_URL`. Do not guess a port.
 
 **1a. Check if the target URL is already responding.**
 
 ```bash
-node -e "console.log(require('./lib/dev-server').isAlreadyRunning(process.argv[1]))" "$TARGET_URL"
+node -e "console.log(require('${CLAUDE_SKILL_DIR}/../../lib/dev-server').isAlreadyRunning(process.argv[1]))" "$TARGET_URL"
 ```
 
 If `true`, do nothing further in this step — use what's already running.
@@ -38,7 +55,7 @@ didn't start it).
 
 ```bash
 node -e "
-const { detectStartCommand, startServer, waitForReady, writePidFile } = require('./lib/dev-server');
+const { detectStartCommand, startServer, waitForReady, writePidFile } = require('${CLAUDE_SKILL_DIR}/../../lib/dev-server');
 (async () => {
   const detected = detectStartCommand(process.cwd());
   if (!detected) {
@@ -87,7 +104,7 @@ From changed files, determine affected pages:
 mcp__chrome-devtools__list_pages
 ```
 
-Select the page running your frontend (usually localhost:5173).
+Select the page running your frontend (the `$APP_URL` from Step 1).
 
 ### Step 4: Handle Authentication
 
@@ -139,16 +156,91 @@ For each affected page:
 
 ```
 mcp__chrome-devtools__navigate_page
-  url: "http://localhost:5173/<path>"
+  url: "$APP_URL/<path>"
 ```
 
-#### 5b. Take Screenshot
+#### 5b. Capture at two widths: 375 and 1280
+
+One desktop screenshot hides phone-width overflow. Capture every page at
+375 px (phone) and 1280 px (desktop) wide. Save each screenshot as a file
+under `.envoy/visual-review/` so the judge in Step 8 can Read it — pass an
+absolute `filePath`. `<repo>` in each filePath below must be the absolute
+repo root (`git rev-parse --show-toplevel`), not a relative path.
+
+Chrome may refuse a desktop window as narrow as 375, so set the phone
+width through an emulated viewport and confirm it. `<id>` is the page id
+from Step 3; every call below needs it.
 
 ```
+mcp__chrome-devtools__emulate
+  pageId: <id>
+  viewport: "375x812x2,mobile,touch"
+mcp__chrome-devtools__evaluate_script
+  pageId: <id>
+  function: "() => window.innerWidth"
 mcp__chrome-devtools__take_screenshot
+  pageId: <id>
+  filePath: "<repo>/.envoy/visual-review/<page>-375.png"
+  fullPage: true
 ```
 
-Save/display screenshot for visual inspection.
+`window.innerWidth` must be 375. If it is not, the capture is not a
+phone-width capture — say so in the report instead of passing it off.
+
+**Overflow check (at 375).** Run it now, while the 375 viewport is
+still set:
+
+```
+mcp__chrome-devtools__evaluate_script
+  pageId: <id>
+  function: "() => document.documentElement.scrollWidth > window.innerWidth"
+```
+
+`true` means horizontal overflow at phone width — a finding.
+
+Then clear the 375 emulation with an `emulate` call that passes only
+`pageId`, without `viewport` — each `emulate` call replaces all emulation
+settings, and an omitted `viewport` clears the override. Set the desktop
+width and check it the same way as the 375 capture:
+
+```
+mcp__chrome-devtools__emulate
+  pageId: <id>
+mcp__chrome-devtools__resize_page
+  pageId: <id>
+  width: 1280
+  height: 800
+mcp__chrome-devtools__evaluate_script
+  pageId: <id>
+  function: "() => window.innerWidth === 1280"
+mcp__chrome-devtools__take_screenshot
+  pageId: <id>
+  filePath: "<repo>/.envoy/visual-review/<page>-1280.png"
+  fullPage: true
+```
+
+`window.innerWidth === 1280` must be `true`. If it is `false`, the 375
+emulation was not cleared or Chrome kept another size — clear it again,
+resize, and check again before the screenshot; if it stays `false`, say so
+in the report.
+
+**Tab check (focus ring).** Reload or start from the top of the page, press
+Tab once, and confirm a visible focus ring on the first interactive element:
+
+```
+mcp__chrome-devtools__press_key
+  pageId: <id>
+  key: "Tab"
+mcp__chrome-devtools__evaluate_script
+  pageId: <id>
+  function: "() => { const el = document.activeElement; const cs = getComputedStyle(el); return { tag: el.tagName, outline: cs.outlineStyle + ' ' + cs.outlineWidth, boxShadow: cs.boxShadow }; }"
+mcp__chrome-devtools__take_screenshot
+  pageId: <id>
+  filePath: "<repo>/.envoy/visual-review/<page>-focus.png"
+```
+
+No focus ring means `outline` is `none` or `0px` and `boxShadow` is
+`none`, or `activeElement` is still `BODY`. Record it as a finding.
 
 #### 5c. Check Console Messages
 
@@ -181,7 +273,7 @@ For interactive features, test the complete flow:
 ```
 # 1. Navigate to form page
 mcp__chrome-devtools__navigate_page
-  url: "http://localhost:5173/users/new"
+  url: "$APP_URL/users/new"
 
 # 2. Fill form fields
 mcp__chrome-devtools__fill_form
@@ -210,7 +302,7 @@ mcp__chrome-devtools__take_screenshot
 ```
 # 1. Start at list page
 mcp__chrome-devtools__navigate_page
-  url: "http://localhost:5173/users"
+  url: "$APP_URL/users"
 
 # 2. Click on item
 mcp__chrome-devtools__click
@@ -237,6 +329,53 @@ Useful for verifying:
 - Correct elements rendered
 - Proper accessibility attributes
 - Expected data displayed
+
+### Step 8: Fresh Judge (ship|fix|recapture)
+
+The agent that made the change does not judge its own screenshots. Dispatch
+one fresh reviewer. Give it the absolute screenshot paths from Step 5b, the
+acceptance criteria (from the issue, the plan, or
+`.envoy/pickup/handoff-to-review.json`) and the changed file list
+(`git diff --name-only main...HEAD`), plus the overflow and Tab results:
+
+```
+Agent({
+  description: "Judge visual review screenshots",
+  subagent_type: "general-purpose",
+  model: "sonnet",
+  prompt: `You are a fresh visual reviewer. You did not write this change.
+
+Read each screenshot file (375 px and 1280 px wide, plus the focus shot):
+<absolute screenshot paths>
+
+Acceptance criteria:
+<acceptance criteria>
+
+Changed files:
+<changed file list>
+
+Overflow at 375: <true|false>. Focus ring after Tab: <result>.
+
+Judge whether the pages meet the acceptance criteria at both widths.
+Your answer's first word must be ship, fix or recapture, then your reasons.
+- ship: the pages meet the criteria at both widths.
+- fix: list the findings, one per line, each with the page and width.
+- recapture: name what was missing from the capture (a page, a width, a state).`
+})
+```
+
+**Act on the first word:**
+
+- `ship` — report the result.
+- `fix` — fix the findings, then run one more capture and dispatch (Step 5b,
+  then this step).
+- `recapture` — capture what the judge named as missing, then run one more
+  capture and dispatch.
+
+There is one retry only. After the second answer, report the result as is,
+whatever the first word — no third round. If the second answer is still
+`fix` or `recapture`, list its open findings or capture gaps in the report
+as unresolved, and do not call the visual review passed.
 
 ## Report Format
 
@@ -272,10 +411,16 @@ Warning: Each child in a list should have a unique "key" prop.
 
 [Screenshots captured and available for review]
 
+## Judge
+
+Verdict: ship (round 1 of max 2) — <reasons as the judge gave them>
+
 ## Summary
 
 - Pages checked: 3
-- Screenshots: 3
+- Screenshots: 6 (375 + 1280 per page)
+- Overflow at 375: none
+- Focus ring after Tab: visible
 - Console errors: 0
 - Console warnings: 1
 - Network failures: 0
@@ -292,7 +437,7 @@ is never touched):
 
 ```bash
 node -e "
-const { readPidFile, stopServer, clearPidFile } = require('./lib/dev-server');
+const { readPidFile, stopServer, clearPidFile } = require('${CLAUDE_SKILL_DIR}/../../lib/dev-server');
 const pid = readPidFile(process.cwd());
 if (pid) {
   stopServer(pid);

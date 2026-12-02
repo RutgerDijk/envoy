@@ -11,7 +11,9 @@
 const assert = require('assert');
 const path = require('path');
 
-const { buildSiblingIndex, buildTaskSlice } = require(
+const fs = require('fs');
+
+const { buildSiblingIndex, buildTaskSlice, orderByDependencies, readyTasks } = require(
   path.join(__dirname, '..', '..', 'lib', 'task-payload.js')
 );
 
@@ -116,6 +118,188 @@ test('handles missing optional fields gracefully', () => {
   assert.ok(slice.includes('Minimal task'));
   assert.ok(slice.includes('a.js'));
   assert.ok(slice.includes('works'));
+});
+
+test('without a payload the slice has no Constraints or Review focus (one-argument form unchanged)', () => {
+  const slice = buildTaskSlice(FULL_TASK);
+  assert.ok(!slice.includes('Constraints:'));
+  assert.ok(!slice.includes('Review focus:'));
+  assert.strictEqual(buildTaskSlice(FULL_TASK, undefined), slice);
+  assert.strictEqual(buildTaskSlice(FULL_TASK, {}), slice);
+});
+
+test('with a payload the slice includes the constraints and the task reviewFocus', () => {
+  const task = Object.assign({}, FULL_TASK, { reviewFocus: ['Token expiry edge case'] });
+  const slice = buildTaskSlice(task, { constraints: ['No new dependencies', 'Keep CLI flags stable'] });
+  assert.ok(slice.includes('Constraints:\n- No new dependencies\n- Keep CLI flags stable'), slice);
+  assert.ok(slice.includes('Review focus:\n- Token expiry edge case'), slice);
+});
+
+test('reviewFocus appears even when the payload carries no constraints', () => {
+  const task = Object.assign({}, FULL_TASK, { reviewFocus: ['Look at the retry loop'] });
+  const slice = buildTaskSlice(task);
+  assert.ok(slice.includes('Review focus:\n- Look at the retry loop'), slice);
+  assert.ok(!slice.includes('Constraints:'));
+});
+
+section('orderByDependencies');
+
+const ids = (list) => list.map(t => t.id);
+
+test('keeps a list with no dependencies in its original order', () => {
+  const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  assert.deepStrictEqual(ids(orderByDependencies(list)), ['a', 'b', 'c']);
+});
+
+test('orders a linear chain written backwards', () => {
+  const list = [
+    { id: 'c', dependsOn: ['b'] },
+    { id: 'b', dependsOn: ['a'] },
+    { id: 'a' },
+  ];
+  assert.deepStrictEqual(ids(orderByDependencies(list)), ['a', 'b', 'c']);
+});
+
+test('orders a diamond stably (ready tasks keep their original order)', () => {
+  const list = [
+    { id: 'd', dependsOn: ['b', 'c'] },
+    { id: 'c', dependsOn: ['a'] },
+    { id: 'b', dependsOn: ['a'] },
+    { id: 'a' },
+  ];
+  assert.deepStrictEqual(ids(orderByDependencies(list)), ['a', 'c', 'b', 'd']);
+});
+
+test('does not mutate its input', () => {
+  const list = [{ id: 'b', dependsOn: ['a'] }, { id: 'a' }];
+  const copy = JSON.parse(JSON.stringify(list));
+  orderByDependencies(list);
+  assert.deepStrictEqual(list, copy);
+});
+
+test('throws on a cycle and names the ids in it', () => {
+  const list = [
+    { id: 'a' },
+    { id: 'b', dependsOn: ['c'] },
+    { id: 'c', dependsOn: ['b'] },
+  ];
+  assert.throws(() => orderByDependencies(list), (err) => {
+    assert.ok(/cycle/i.test(err.message), err.message);
+    assert.ok(err.message.includes('b') && err.message.includes('c'), err.message);
+    assert.ok(!/\ba\b/.test(err.message.replace(/^[^:]*:/, '')), 'a is not part of the cycle: ' + err.message);
+    return true;
+  });
+});
+
+test('throws on an unknown id in dependsOn and names it', () => {
+  const list = [{ id: 'a' }, { id: 'b', dependsOn: ['ghost'] }];
+  assert.throws(() => orderByDependencies(list), (err) => {
+    assert.ok(err.message.includes('ghost'), err.message);
+    assert.ok(err.message.includes('b'), err.message);
+    return true;
+  });
+});
+
+test('throws on repeated task ids and names the id', () => {
+  const list = [{ id: 'a' }, { id: 'b' }, { id: 'a' }];
+  assert.throws(() => orderByDependencies(list), (err) => {
+    assert.ok(/duplicate/i.test(err.message), err.message);
+    assert.ok(/\ba\b/.test(err.message), err.message);
+    assert.ok(!/\bb\b/.test(err.message.replace(/^[^:]*:/, '')), err.message);
+    return true;
+  });
+});
+
+test('throws on a self-dependency and names the id', () => {
+  const list = [{ id: 'x' }, { id: 'a', dependsOn: ['a'] }];
+  assert.throws(() => orderByDependencies(list), (err) => {
+    assert.ok(/cycle/i.test(err.message), err.message);
+    assert.ok(err.message.includes('a -> a'), err.message);
+    return true;
+  });
+});
+
+section('readyTasks');
+
+const rIds = (list) => list.map(t => t.id);
+
+test('readyTasks is exported as a function', () => {
+  assert.strictEqual(typeof readyTasks, 'function');
+});
+
+test('a disjoint task that depends on a batched task is not ready until that task is done', () => {
+  // A overlaps C, so A and C go to the batch; B is disjoint but dependsOn A.
+  const list = [{ id: 'A' }, { id: 'B', dependsOn: ['A'] }, { id: 'C' }];
+  assert.deepStrictEqual(rIds(readyTasks(list, [])), ['A', 'C']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['C'])), ['A']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['A', 'C'])), ['B']);
+});
+
+test('a chain releases one task at a time', () => {
+  const list = [{ id: 'a' }, { id: 'b', dependsOn: ['a'] }, { id: 'c', dependsOn: ['b'] }];
+  assert.deepStrictEqual(rIds(readyTasks(list, [])), ['a']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['a'])), ['b']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['a', 'b'])), ['c']);
+});
+
+test('a diamond waits for both branches before the join', () => {
+  const list = [
+    { id: 'top' },
+    { id: 'left', dependsOn: ['top'] },
+    { id: 'right', dependsOn: ['top'] },
+    { id: 'join', dependsOn: ['left', 'right'] },
+  ];
+  assert.deepStrictEqual(rIds(readyTasks(list, ['top'])), ['left', 'right']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['top', 'left'])), ['right']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['top', 'left', 'right'])), ['join']);
+});
+
+test('all done returns an empty list', () => {
+  const list = [{ id: 'a' }, { id: 'b', dependsOn: ['a'] }];
+  assert.deepStrictEqual(readyTasks(list, ['a', 'b']), []);
+});
+
+test('keeps the input order, accepts a Set, and does not mutate the input', () => {
+  const list = [{ id: 'z' }, { id: 'm' }, { id: 'a', dependsOn: ['z'] }];
+  const before = JSON.stringify(list);
+  assert.deepStrictEqual(rIds(readyTasks(list, new Set(['z']))), ['m', 'a']);
+  assert.strictEqual(JSON.stringify(list), before);
+});
+
+test('an unknown dependency is never ready, even when a stale done id names it', () => {
+  const list = [{ id: 'a', dependsOn: ['ghost'] }, { id: 'b' }];
+  assert.deepStrictEqual(rIds(readyTasks(list, [])), ['b']);
+  assert.deepStrictEqual(rIds(readyTasks(list, ['ghost'])), ['b']);
+});
+
+test('tolerates a missing task list or done list', () => {
+  assert.deepStrictEqual(readyTasks(undefined, []), []);
+  assert.deepStrictEqual(rIds(readyTasks([{ id: 'a' }], undefined)), ['a']);
+});
+
+section('pickup prompts pass constraints and reviewFocus');
+
+const PROMPTS = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'pickup', 'steps', 'prompts.md'), 'utf8');
+const TDD = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'pickup', 'steps', 'tdd.md'), 'utf8');
+
+test('prompts.md and tdd.md never build a slice from the task alone', () => {
+  assert.ok(!PROMPTS.includes('buildTaskSlice(task)'), 'prompts.md still calls buildTaskSlice(task)');
+  assert.ok(!TDD.includes('buildTaskSlice(task)'), 'tdd.md still calls buildTaskSlice(task)');
+  assert.ok(TDD.includes('buildTaskSlice(task, payload)'), 'tdd.md names buildTaskSlice(task, payload)');
+});
+
+test('implementer objective and spec reviewer get buildTaskSlice(task, payload)', () => {
+  const objectiveRow = PROMPTS.split('\n').find(l => l.startsWith('| `objective.md`'));
+  assert.ok(objectiveRow && objectiveRow.includes('buildTaskSlice(task, payload)'), objectiveRow);
+  assert.ok(/\*\*Original spec:\*\*[^\n]*buildTaskSlice\(task, payload\)/.test(PROMPTS), 'spec reviewer original spec');
+});
+
+test('the code-quality reviewer prompt carries Constraints and Review focus', () => {
+  const start = PROMPTS.indexOf('## Code Quality Reviewer Prompt');
+  assert.ok(start !== -1);
+  const body = PROMPTS.slice(start);
+  assert.ok(body.includes('**Constraints:**'), 'code-quality reviewer has Constraints');
+  assert.ok(body.includes('**Review focus:**'), 'code-quality reviewer has Review focus');
 });
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

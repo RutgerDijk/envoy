@@ -40,11 +40,10 @@ Parse GitHub CodeRabbit PR comments, apply fixes, reply with commit hash, and re
 
 ```bash
 # Get all review comments on the PR
-OWNER=$(gh repo view --json owner -q '.owner.login')
-REPO=$(gh repo view --json name -q '.name')
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 
 gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments \
-  --jq '.[] | select(.user.login == "coderabbitai" or .user.login == "github-actions[bot]") | {id, path, line, body, created_at, in_reply_to_id}'
+  --jq '.[] | select(.user.login == "coderabbitai" or .user.login == "github-actions[bot]") | .line //= .original_line | {id, path, line, body, created_at, in_reply_to_id}'
 ```
 
 ### Step 2: Parse Each Comment (Regex-First)
@@ -52,7 +51,7 @@ gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments \
 Use `lib/coderabbit-parser.js` for regex-first parsing — avoids LLM tokens for 95%+ of comments:
 
 ```javascript
-const { parseComments } = require('../../lib/coderabbit-parser');
+const { parseComments } = require('${CLAUDE_SKILL_DIR}/../../lib/coderabbit-parser');
 const result = parseComments(comments);
 // result.parsed — array of { path, line, severity, suggestion, category, confidence, needsLLM }
 // result.regexRate — e.g., "96%"
@@ -96,6 +95,58 @@ Report parsing efficiency:
 Parsed 12 comments: 11 by regex (92%), 1 by Haiku fallback
 ```
 
+#### Check each comment against the Envoy review findings
+
+If `.envoy/review/findings.json` exists in the worktree, check every comment
+before Step 4. The Envoy review refuter already rejected some findings with
+evidence, and the user waived others. When CodeRabbit raises one of them again,
+the recorded reason is the answer:
+
+```bash
+if [ -f .envoy/review/findings.json ]; then
+  node "${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}/lib/review-findings.js" match . "<path>" <line>
+fi
+```
+
+Use the comment's `path` and `line` from Step 1. The command prints the
+rejected or waived finding on the same file within 5 lines as JSON, or nothing.
+It prints nothing (exit 0) when the file is missing or the comment has no line.
+Step 1 falls back to `original_line` for an outdated comment, so only a comment
+with neither a `line` nor an `original_line` gets no match.
+
+- **Hit (exit 0, JSON on stdout):** first compare the CodeRabbit comment's claim
+  with the finding's `claim` and its `reason` or `waiverReason`. A nearby line
+  is not proof that it is the same defect.
+  - **Same defect:** reply with body
+    `Checked during the Envoy review: <reason>` — use the finding's `reason`
+    (rejected) or `waiverReason` (waived). Then resolve the thread with the
+    Step 6 command. Skip Step 4 for this comment and dispatch no investigation.
+    The comment counts as addressed (replied + resolved).
+  - **Different defect, or unsure:** treat it as no match. Steps 4–6 run
+    unchanged for this comment.
+- **No findings file or no match (exit 0, nothing printed):** Steps 4–6 run
+  unchanged for this comment.
+- **Non-zero exit** (corrupt or invalid findings file): treat it as no match.
+  Steps 4–6 run unchanged. Never treat stderr output as a hit.
+
+The reason is free text. Never put it inside a double-quoted shell string.
+Write it into a quoted heredoc and pass the body as JSON:
+
+```bash
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
+REASON=$(cat <<'EOF'
+<reason or waiverReason, copied verbatim>
+EOF
+)
+jq -n --arg body "Checked during the Envoy review: $REASON" '{body: $body}' \
+  | gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments/<comment-id>/replies \
+      --method POST --input -
+```
+
+`<comment-id>` is the comment's `id` field from Step 1. `<thread-node-id>`
+for the resolve mutation comes from the Step 6 `reviewThreads` lookup (the
+thread whose first comment is this comment).
+
 ### Step 4: Apply Fixes
 
 For each finding, in order of severity:
@@ -120,6 +171,7 @@ After fixing, reply to the original comment:
 
 ```bash
 # Reply with fix details + commit hash
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 COMMIT_HASH=$(git rev-parse --short HEAD)
 
 gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments/<comment-id>/replies \
@@ -129,6 +181,7 @@ gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments/<comment-id>/replies \
 
 For suggestions not applied:
 ```bash
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments/<comment-id>/replies \
   --method POST \
   --field body="Not applied: <explanation why>. The current approach <reason>."
@@ -152,6 +205,7 @@ gh api graphql -f query='
 **Note:** You need the thread's node ID, which may require fetching via GraphQL:
 
 ```bash
+OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 gh api graphql \
   -f query='
     query($owner:String!, $repo:String!, $pr:Int!) {

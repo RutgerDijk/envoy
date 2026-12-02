@@ -45,12 +45,24 @@ PR detection order:
 4. **FAIL:** "Cannot find PR. Specify: `/envoy:fix-ci <pr-number>`"
 
 ```bash
-# Detect PR number
-if [ -n "$1" ]; then
-  PR_NUMBER=$1
-elif [ -f .envoy/finalize/state.json ]; then
+# Detect PR number. Claude Code renders the slash-command argument text
+# (empty when none) into the heredoc below before the shell runs. The quoted
+# heredoc tag means nothing in the argument is expanded or executed. Keep the
+# first token, strip a leading "#", and accept digits only; anything else
+# falls through to the next source.
+PR_ARG=$(cat <<'ENVOY_ARG'
+$ARGUMENTS
+ENVOY_ARG
+)
+PR_ARG="${PR_ARG%% *}"
+PR_ARG="${PR_ARG#\#}"
+case "$PR_ARG" in ''|*[!0-9]*) PR_ARG="" ;; esac
+
+PR_NUMBER="$PR_ARG"
+if [ -z "$PR_NUMBER" ] && [ -f .envoy/finalize/state.json ]; then
   PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
-else
+fi
+if [ -z "$PR_NUMBER" ]; then
   PR_NUMBER=$(gh pr view --json number -q '.number' 2>/dev/null)
 fi
 

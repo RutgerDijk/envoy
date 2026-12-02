@@ -17,7 +17,9 @@ const CWD = process.cwd();
 const REPO_ROOT = process.env.ENVOY_REPO_ROOT || path.resolve(__dirname, '..', '..');
 const { validateFile } = require(path.join(REPO_ROOT, 'lib', 'validate-schema'));
 const { appendEvent } = require(path.join(REPO_ROOT, 'lib', 'ledger'));
-const { detectStacksFromDiff, anyFrontendStack } = require(path.join(REPO_ROOT, 'lib', 'stack-loader'));
+const {
+  detectStacksFromDiff, detectStacksCached, anyFrontendStack, sensitivePathGlobs, matchesSensitivePath,
+} = require(path.join(REPO_ROOT, 'lib', 'stack-loader'));
 
 function say(line) { process.stdout.write(`${line}\n`); }
 function banner(tier) { say(`## STATUS: ${tier}`); }
@@ -88,31 +90,40 @@ const RELEVANCE_MAX_DEPTH = 3;
 const RELEVANCE_FILE_CAP = 200;
 const SHA_RE = /^[0-9a-f]{4,64}$/i;
 
+// Files changed in baseSha..headSha, relative to the repo top level.
+// Throws with a one-line reason on a bad SHA, missing git or unknown range.
+// includeDeleted: false adds --diff-filter=d (drop deleted files).
+function changedFiles(handoff, { includeDeleted }) {
+  const { baseSha, headSha } = handoff;
+  // SHAs come from a file: validate before handing them to git so a
+  // value like "--output=x" can never be read as an option.
+  if (!SHA_RE.test(String(baseSha)) || !SHA_RE.test(String(headSha))) {
+    throw new Error('baseSha/headSha are not hex commit SHAs');
+  }
+  const gitOut = (args) => execFileSync('git', args, {
+    cwd: CWD, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024,
+  });
+  try {
+    const root = gitOut(['rev-parse', '--show-toplevel']).trim();
+    // -z: NUL-separated, unquoted paths (core.quotepath would otherwise
+    // escape non-ASCII names).
+    // includeDeleted also adds --no-renames, so a rename lists its old path
+    // as a deletion: moving a file out of a sensitive path is sensitive too.
+    const filter = includeDeleted ? ['--no-renames'] : ['--diff-filter=d'];
+    const names = gitOut(['diff', '-z', '--name-only', ...filter, `${baseSha}..${headSha}`]);
+    return { root, files: names.split('\0').filter(Boolean) };
+  } catch {
+    throw new Error('git unavailable or diff range unknown');
+  }
+}
+
 function printFileRelevance(handoff) {
   say('### File relevance');
   say('');
   try {
-    const { baseSha, headSha } = handoff;
-    // SHAs come from a file: validate before handing them to git so a
-    // value like "--output=x" can never be read as an option.
-    if (!SHA_RE.test(String(baseSha)) || !SHA_RE.test(String(headSha))) {
-      throw new Error('baseSha/headSha are not hex commit SHAs');
-    }
-    const gitOut = (args) => execFileSync('git', args, {
-      cwd: CWD, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024,
-    });
-    let root;
-    let names;
-    try {
-      root = gitOut(['rev-parse', '--show-toplevel']).trim();
-      // -z: NUL-separated, unquoted paths (core.quotepath would otherwise
-      // escape non-ASCII names). --diff-filter=d drops deleted files. Paths
-      // are relative to the repo top level, so resolve them against it.
-      names = gitOut(['diff', '-z', '--name-only', '--diff-filter=d', `${baseSha}..${headSha}`]);
-    } catch {
-      throw new Error('git unavailable or diff range unknown');
-    }
-    const changed = names.split('\0').filter(Boolean).map((rel) => path.join(root, rel));
+    // Paths are relative to the repo top level, so resolve them against it.
+    const { root, files } = changedFiles(handoff, { includeDeleted: false });
+    const changed = files.map((rel) => path.join(root, rel));
     if (changed.length === 0) throw new Error('no changed files in diff range');
 
     const { scoreTaskRelevance, formatForPrompt } = require(path.join(REPO_ROOT, 'lib', 'relevance-scorer'));
@@ -135,6 +146,90 @@ function printRelevanceBriefing(handoff) {
   printFileRelevance(handoff);
   say('');
   say('Fill ${relevanceBriefing} in layers/ai-review.md with this section verbatim.');
+}
+
+// ### Complexity — FILE_COUNT, LINE_COUNT and TIER for baseSha..headSha, so
+// SKILL.md step 3 needs no shell arithmetic. FILE_COUNT counts every changed
+// file (deleted ones included); LINE_COUNT sums added lines only (numstat
+// column 1; binary files report "-" and add 0). Tier rules match the step 3
+// table. Fail-soft: any error is reported inside the section and never
+// touches the STATUS banner.
+function classifyTier(files, lines) {
+  if (files < 5 && lines < 50) return 'Trivial';
+  if (files < 10 && lines < 200) return 'Small';
+  if (files < 20 && lines < 500) return 'Medium';
+  return 'Large';
+}
+
+function printComplexity(handoff) {
+  say('### Complexity');
+  say('');
+  try {
+    const { baseSha, headSha } = handoff;
+    if (!SHA_RE.test(String(baseSha)) || !SHA_RE.test(String(headSha))) {
+      throw new Error('baseSha/headSha are not hex commit SHAs');
+    }
+    let numstat;
+    try {
+      numstat = execFileSync('git', ['diff', '-z', '--numstat', `${baseSha}..${headSha}`], {
+        cwd: CWD, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024,
+      });
+    } catch {
+      throw new Error('git unavailable or diff range unknown');
+    }
+    // -z: each record is "added\tdeleted\tpath\0"; a rename adds two more
+    // NUL-terminated paths after an empty path field.
+    let files = 0;
+    let lines = 0;
+    const parts = numstat.split('\0');
+    for (let i = 0; i < parts.length; i++) {
+      const m = parts[i].match(/^(\d+|-)\t(\d+|-)\t(.*)$/);
+      if (!m) continue;
+      files++;
+      if (m[1] !== '-') lines += Number(m[1]);
+      if (m[3] === '') i += 2; // skip rename source + destination paths
+    }
+    say(`Diff range: ${baseSha}..${headSha}`);
+    say(`FILE_COUNT: ${files}`);
+    say(`LINE_COUNT: ${lines}`);
+    say(`TIER: ${classifyTier(files, lines)}`);
+  } catch (err) {
+    say(`Complexity could not be computed: ${err && err.message ? err.message : String(err)} — treat the tier as Large.`);
+  }
+}
+
+// ### Security — securitySensitive is true when any path changed in
+// baseSha..headSha (deleted ones included: removing an auth file is
+// sensitive too) matches a `## Sensitive Paths` glob of a candidate stack.
+// Candidates: repo-detected ∪ diff-detected ∪ security (always appended,
+// as the session-start convention does), so a changed .env or shell hook
+// counts in any repo. Fail closed: on any error the flag is true with a
+// one-line reason — running the security auditor when unsure is the safe
+// side. The STATUS banner is never touched.
+function computeSecuritySensitive(handoff, diffStacks) {
+  try {
+    const { files } = changedFiles(handoff, { includeDeleted: true });
+    let repoStacks = [];
+    try { repoStacks = detectStacksCached(CWD); } catch { repoStacks = []; }
+    const stacks = [...new Set([...repoStacks, ...diffStacks, 'security'])];
+    const globs = sensitivePathGlobs(stacks);
+    // security is always a candidate, so no globs means the profiles could
+    // not be read — never a reason to report false.
+    if (globs.length === 0) throw new Error('no Sensitive Paths globs could be loaded');
+    const hit = files.find((f) => matchesSensitivePath(f, globs));
+    return hit ? { value: true, reason: `${hit} matches a sensitive path glob` } : { value: false, reason: null };
+  } catch (err) {
+    return { value: true, reason: `security flag could not be computed: ${err && err.message ? err.message : String(err)} — failing closed` };
+  }
+}
+
+function printSecurity(security) {
+  say('### Security');
+  say('');
+  // The flag line stays exact (`securitySensitive: true|false`) for the
+  // Layer 1 dispatch to parse; the reason goes on its own line.
+  say(`securitySensitive: ${security.value}`);
+  if (security.reason) say(`Reason: ${security.reason}`);
 }
 
 function isGitRepo() {
@@ -203,6 +298,8 @@ function main() {
     frontendDetected = false;
   }
 
+  const security = computeSecuritySensitive(handoff, detectedStacks);
+
   writeJson('.envoy/active-skill.json', {
     $schemaVersion: '1',
     skill: 'review',
@@ -211,6 +308,7 @@ function main() {
     startedAt: nowIso(),
     pid: process.pid,
     frontendDetected,
+    securitySensitive: security.value,
     detectedStacks,
   });
   appendEvent(CWD, { type: 'skill-started', skill: 'review', issue: handoff.issueNumber });
@@ -226,6 +324,10 @@ function main() {
     // Degraded review still proceeds, so the reviewer still needs the
     // learned patterns; a strict-promoted fatal stops here instead.
     if (tier !== 'fatal') {
+      say('');
+      printComplexity(handoff);
+      say('');
+      printSecurity(security);
       say('');
       printKnownPatterns(detectedStacks);
       say('');
@@ -249,6 +351,10 @@ function main() {
     say('');
     say(`Frontend stack detected in diff (${detectedStacks.filter((s) => ['react', 'shadcn-radix', 'react-query', 'react-hook-form', 'tailwind'].includes(s)).join(', ')}) — Layer 2 (visual) is REQUIRED regardless of complexity tier.`);
   }
+  say('');
+  printComplexity(handoff);
+  say('');
+  printSecurity(security);
   say('');
   printKnownPatterns(detectedStacks);
   say('');

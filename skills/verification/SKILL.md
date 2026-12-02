@@ -10,6 +10,7 @@ allowed-tools:
   - Bash
   - Grep
   - Glob
+  - AskUserQuestion
 ---
 
 # Verification Before Completion
@@ -120,13 +121,22 @@ After any non-trivial change, verify the application is still running:
 # Backend health check
 curl -sf http://localhost:5000/health && echo "✓ Backend healthy" || echo "✗ Backend health check failed"
 
-# Frontend health check
-curl -sf http://localhost:5173 && echo "✓ Frontend healthy" || echo "✗ Frontend health check failed"
+# Frontend health check — URL from lib/dev-server.js resolveUrl, never a hard-coded port
+APP_URL=$(node "${CLAUDE_SKILL_DIR}/../../lib/dev-server.js" url)
+curl -sf "$APP_URL" && echo "✓ Frontend healthy" || echo "✗ Frontend health check failed"
 
 # Or check process is running
 pgrep -f "dotnet run" > /dev/null && echo "✓ Backend running" || echo "✗ Backend not running"
 pgrep -f "vite" > /dev/null && echo "✓ Frontend running" || echo "✗ Frontend not running"
 ```
+
+Run the frontend check only when the repo has a frontend. The repo has a frontend when it holds a package.json with a `dev` or `start` script, a vite.config.* or next.config.* file, or `.envoy/visual.json`. With no frontend
+(a backend-only repo or library), skip the frontend check and do not ask.
+If the repo has a frontend and `APP_URL` is empty (resolveUrl returned
+null), ask the user for the frontend URL through AskUserQuestion. Do not guess a port. Null means
+no server answers: no override url in the visual config, no port in the
+dev script or vite config, and no server answering on the Vite/Next
+default port or a common port.
 
 ### PR Conversation Check
 
@@ -270,7 +280,7 @@ No errors found
 ## Health Check
 $ curl -sf http://localhost:5000/health
 ✓ Backend healthy
-$ curl -sf http://localhost:5173
+$ curl -sf "$APP_URL"   # http://localhost:3000 from dev-server.js url
 ✓ Frontend healthy
 
 ## PR Status

@@ -63,6 +63,9 @@ appended to `.envoy/ledger.jsonl` under the current directory, so the
 cwd must be the worktree root.
 
 ```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
 D=$(mktemp -d)
 # 1. Write one markdown file per section into "$D" with the Write tool
 #    (see the table below): objective.md, constraints.md, acceptance.md,
@@ -72,11 +75,11 @@ cat > "$D/params.json" <<JSON
 {
   "objectiveFile": "objective.md",
   "constraintsFiles": [
-    "${CLAUDE_SKILL_DIR}/../../contexts/execution-announce.md",
-    "${CLAUDE_SKILL_DIR}/../../contexts/discipline-scope.md",
-    "${CLAUDE_SKILL_DIR}/../../contexts/discipline-tdd.md",
-    "${CLAUDE_SKILL_DIR}/../../contexts/discipline-blocker.md",
-    "${CLAUDE_SKILL_DIR}/../../contexts/discipline-task-granularity.md"
+    "$ENVOY_ROOT/contexts/execution-announce.md",
+    "$ENVOY_ROOT/contexts/discipline-scope.md",
+    "$ENVOY_ROOT/contexts/discipline-tdd.md",
+    "$ENVOY_ROOT/contexts/discipline-blocker.md",
+    "$ENVOY_ROOT/contexts/discipline-task-granularity.md"
   ],
   "constraintsFile": "constraints.md",
   "acceptanceFile": "acceptance.md",
@@ -86,7 +89,7 @@ cat > "$D/params.json" <<JSON
 }
 JSON
 # 3. Build and budget-check; the prompt is printed after ===== PROMPT =====.
-node ${CLAUDE_SKILL_DIR}/../../lib/context-budget.js build "$D/params.json" \
+node "$ENVOY_ROOT/lib/context-budget.js" build "$D/params.json" \
   --tier <tier> --task <task-id> --issue <issue>
 # 4. After the Agent call is dispatched, clean up.
 rm -rf "$D"
@@ -104,7 +107,7 @@ substitute for pasting the prompt into the dispatch.
 
 | File | Section | Carries |
 |------|---------|---------|
-| `objective.md` | `objective` | `Implement Task N: <task title>` + `**Full task specification:**` from `buildTaskSlice(task)` (intent, behavior, files, acceptance, contracts, outOfScope for THIS task only) |
+| `objective.md` | `objective` | `Implement Task N: <task title>` + `**Full task specification:**` from `buildTaskSlice(task, payload)` (intent, behavior, files, acceptance, contracts, outOfScope and reviewFocus for THIS task only, plus the payload's issue-wide `constraints`) |
 | `constraints.md` | `constraints` | follows the Iron Laws (`${EXECUTION_ANNOUNCE}` `${SCOPE_LAW}` `${TDD_LAW}` `${BLOCKER_PROTOCOL}` `${TASK_GRANULARITY}`, verbatim via `constraintsFiles`): the **Requirements** list (1. Follow TDD Iron Law above — NON-NEGOTIABLE; 2. Use envoy:systematic-debugging if you encounter issues; 3. Two commits minimum: test commit BEFORE implementation commit; 4. Self-review your changes before returning) + `**Test command:** ${RESOLVED_TEST_COMMAND}` |
 | `acceptance.md` | `acceptance` | task acceptance as bullets + the **Return** list (summary of what you implemented; git log showing test commit preceded implementation commit; questions or concerns — do not reduce scope, surface blockers via Blocker Protocol; list of files changed) |
 | `learnings.md` | `learnings` | `${KNOWN_PATTERNS}` — preflight's `### Known patterns` body, verbatim: avoid the patterns, follow the corrections |
@@ -121,30 +124,34 @@ straight into the section file — the command prints
 any id that is not a registered agent:
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/preflight.js --scratchpad-briefing '<task-id>' > "$D/scratchpad.md"
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
+node "$ENVOY_ROOT/skills/pickup/preflight.js" --scratchpad-briefing '<task-id>' > "$D/scratchpad.md"
 ```
 
 and add `"scratchpadFile": "scratchpad.md"` to `params.json` (it lands in
 the prompt's Shared State section, never trimmed). Also append the block
-below to `constraints.md`, with `${CLAUDE_SKILL_DIR}` replaced by its
-resolved absolute path (the implementer's shell does not set it) and
-`<task-id>` by the task's id:
+below to `constraints.md`, with `<plugin root from SKILL.md>` replaced
+by the absolute plugin root that pickup's SKILL.md shows (the
+implementer's shell has no variable that holds it) and `<task-id>` by
+the task's id:
 
 ```
 Other implementers are working in this worktree at the same time and
 share its git index. Run every command below from the worktree root.
 - Record anything that affects other tasks (a renamed/moved symbol, a new
   shared dependency, an interface change, a decision) as you go:
-  node ${CLAUDE_SKILL_DIR}/preflight.js --scratchpad-post '<task-id>' <discovery|decision|dependency|question|conflict> '<message>' [files...]
+  node "<plugin root from SKILL.md>/skills/pickup/preflight.js" --scratchpad-post '<task-id>' <discovery|decision|dependency|question|conflict> '<message>' [files...]
 - Re-read the shared state before each commit and adapt to what others posted:
-  node ${CLAUDE_SKILL_DIR}/preflight.js --scratchpad-briefing '<task-id>'
+  node "<plugin root from SKILL.md>/skills/pickup/preflight.js" --scratchpad-briefing '<task-id>'
 - Commit only your own files with pathspecs, so another agent's staged
   changes never land in your commit:
   git add -- <your files> && git commit -m "<message>" -- <your files>
   never git add -A or git add ., never a bare git commit. If the commit
   fails on the index lock, wait and retry.
 - When your task is finished, mark yourself done:
-  node ${CLAUDE_SKILL_DIR}/preflight.js --scratchpad-done '<task-id>'
+  node "<plugin root from SKILL.md>/skills/pickup/preflight.js" --scratchpad-done '<task-id>'
 - If a --scratchpad-post or --scratchpad-done command fails (another agent
   writing at the same moment), wait a few seconds and retry it once or
   twice; never skip reporting — if it still fails, say so in your return.
@@ -169,9 +176,10 @@ scratchpad section and this block.
   `task`, `tier`, `trimmed`, `lines`, `maxLines`) — the CLI writes it;
   the dispatcher does not hand-edit the ledger.
 - A prompt still over budget after both trims is dispatched as-is with
-  the `BUDGET: over` verdict noted; the tier is advisory.
-- The model tier (haiku/sonnet/opus) is **advisory text only** — it does
-  not change the Agent tool's model.
+  the `BUDGET: over` verdict noted; the complexity tier sets the prompt
+  budget only, never the model.
+- The implementer always dispatches with `model: "opus"`; both reviewers
+  dispatch with `model: "sonnet"`. Each `Agent({` call below names its model.
 
 **Dispatch — paste the printed prompt.** Pass everything after the
 `===== PROMPT =====` line to the Agent call unchanged:
@@ -179,6 +187,7 @@ scratchpad section and this block.
 ```
 Agent({
   subagent_type: "general-purpose",
+  model: "opus",
   description: "Implement Task N",
   prompt: `<everything after ===== PROMPT ===== from the build CLI>`
 })
@@ -203,6 +212,7 @@ verification and reporting only, no Edit/Write.
 ```
 Agent({
   subagent_type: "general-purpose",
+  model: "sonnet",
   description: "Spec compliance review for Task N",
   prompt: `${EXECUTION_ANNOUNCE}
 
@@ -213,7 +223,7 @@ Agent({
 Review this implementation for spec compliance.
 
 **What was implemented:** <summary from implementer>
-**Original spec:** <task slice via buildTaskSlice(task) — this task only>
+**Original spec:** <task slice via buildTaskSlice(task, payload) — this task only, with the issue-wide Constraints and this task's Review focus>
 **Sibling tasks (context only):** <${SIBLING_INDEX} — one line per other task>
 **Changes:** git diff <base_sha>..<head_sha>
 
@@ -272,6 +282,7 @@ verification and reporting only, no Edit/Write.
 ```
 Agent({
   subagent_type: "general-purpose",
+  model: "sonnet",
   description: "Code quality review for Task N",
   prompt: `${EXECUTION_ANNOUNCE}
 
@@ -284,6 +295,8 @@ ${TDD_LAW}
 Review this implementation for code quality.
 
 **What was implemented:** <summary>
+**Constraints:** <payload.constraints as bullets — issue-wide rules; a breach is an issue, or "none">
+**Review focus:** <task.reviewFocus as bullets — look here first, or "none">
 **Sibling tasks (context only):** <${SIBLING_INDEX} — one line per other task>
 **Changes:** git diff <base_sha>..<head_sha>
 **Stack profiles:** Load relevant from ../../stacks/

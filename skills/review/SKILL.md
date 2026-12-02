@@ -15,9 +15,10 @@ allowed-tools:
   - Glob
   - Skill
   - Agent
+  - SendMessage
+  - AskUserQuestion
   - WebFetch
 model: opus
-context: fork
 ---
 
 ## Briefing
@@ -32,6 +33,13 @@ context: fork
 - [ ] Layer 1: AI code review (`layers/ai-review.md`)
 - [ ] Layer 2: Visual review (`layers/visual.md`)
 - [ ] Layer 3: Documentation (`layers/docs.md`)
+
+**Plugin root:** `${CLAUDE_SKILL_DIR}/../..`
+
+Claude Code fills in that path only in this file. Layer files get no
+substitution, and the Bash tool sets neither `CLAUDE_SKILL_DIR` nor
+`CLAUDE_PLUGIN_ROOT`. Where they say `<plugin root from SKILL.md>`, write
+this absolute path in; their shell blocks set it as `ENVOY_ROOT`.
 
 # Multi-Layer Code Review
 
@@ -77,11 +85,12 @@ If no changed files: stop with "Nothing to review. Make changes first."
 
 ### 3. Classify Complexity Tier
 
-```bash
-CHANGED=$(git diff --name-only main...HEAD)
-FILE_COUNT=$(echo "$CHANGED" | grep -c '.' || echo 0)
-LINE_COUNT=$(git diff main...HEAD --numstat | awk '{sum += $1} END {print sum+0}')
-```
+Read `FILE_COUNT`, `LINE_COUNT` and `TIER` from the `### Complexity` section
+of the briefing. Preflight computes them over the handoff diff range
+(`baseSha..headSha`): `FILE_COUNT` counts every changed file (deleted files
+included), `LINE_COUNT` sums added lines only (binary files add 0), and `TIER`
+applies the table below. Do not recompute them in the shell. If the section
+says complexity could not be computed, treat the tier as **Large**.
 
 | Tier | Criteria | Layers |
 |------|----------|--------|
@@ -99,8 +108,21 @@ The inline `## Briefing` at the top of this skill runs `preflight.js`, which:
 - Validates the pickup handoff at `.envoy/pickup/handoff-to-review.json`
 - Writes `.envoy/active-skill.json`
 - Prints the issue number, branch, diff range, and stack profiles
+- Prints `### Complexity` — `FILE_COUNT`, `LINE_COUNT` and `TIER` for `baseSha..headSha` (step 3 reads the tier from here)
 - Prints `### Known patterns` (confirmed patterns + team corrections via `lib/learning-loader.js`) — fills `${KNOWN_PATTERNS}` in `layers/ai-review.md`
 - Prints `### File relevance` — the files changed in `baseSha..headSha` plus the files they import, scored by `lib/relevance-scorer.js` (`scoreTaskRelevance` + `formatForPrompt`; heat decays per import hop, maxDepth 3, walk capped at 200 files) — fills `${relevanceBriefing}` in `layers/ai-review.md`. Forward walk only: files that import the changed files are not discovered. If git or the diff range is unavailable it says relevance could not be computed; the STATUS tier is unaffected
+
+**Findings CLI.** Layer 1 records reviewer findings in
+`.envoy/review/findings.json` through the plugin's findings CLI. In
+`layers/*.md`, `$FINDINGS_CLI` stands for this command (layer files get no
+`${CLAUDE_SKILL_DIR}` substitution, and consumer repos have no `lib/`):
+
+```
+$FINDINGS_CLI  =  node "${CLAUDE_PLUGIN_ROOT:-${CLAUDE_SKILL_DIR}/../..}/lib/review-findings.js"
+```
+
+Write it out in full in each Bash call; shell variables do not carry over
+between calls.
 
 You do NOT need to invoke library utilities yourself — preflight is the
 single source of truth for relevance scoring, stack detection, and review
@@ -177,7 +199,7 @@ server), it is not silently skipped — see "If the layer cannot run" in
 | 0.5: Cleanup | ✓ / ⊘ | N items removed |
 | 0.5 re-run | ✓ / ⊘ | N items removed (after L1 fixes) |
 | 0.75: Tests | ✓ / ✗ / ⊘ | full-suite result (⊘ = no test command resolved) |
-| 1: AI Review | ✓ / ⊘ | N findings, N fixed |
+| 1: AI Review | ✓ / ✗ / ⊘ | N findings: N fixed, N waived, N rejected, N reported (from `$FINDINGS_CLI status .`) |
 | 0.75 re-run | ✓ / ✗ / ⊘ | full-suite result after L1 fixes (⊘ = no L1 fixes) |
 | 2: Visual | ✓ / ⊘ / ⚠ | N issues found |
 | 3: Docs | ✓ / ⊘ | N APIs documented |
@@ -201,8 +223,9 @@ Write `.envoy/review/handoff-to-finalize.json` conforming to `lib/schemas/handof
 original pass (see `layers/ai-review.md`). It is `'passed'`,
 `'failed'`, or `'skipped'` (no test command resolved for this repo — carry
 the reason in that layer entry's `note`). `allLayersPassed` is computed,
-not assumed: it is `false` whenever any layer — including the tests layer —
-reports `'failed'`. A `'skipped'` tests-layer status does NOT by itself
+not assumed: it is `false` whenever any layer other than Layer 1 — including
+the tests layer — reports `'failed'`. Layer 1 is left out of this gate: its
+verdict reaches `reviewStatus` through `findingsStatus` below. A `'skipped'` tests-layer status does NOT by itself
 make `allLayersPassed` false (visibly reported, not silently green, but not
 a blocker either — there's nothing to run).
 
@@ -212,6 +235,46 @@ Mapping above), but the handoff schema requires a `tests` entry in
 only the handoff. So on Trivial tier, set `testsLayerStatus = 'skipped'`
 with the reason below *without running the layer* — never omit the entry
 and never invent a `'passed'` you didn't check.
+
+**Layer 1 status is computed, not asserted.** Two facts about Layer 1 come
+first:
+
+- `layer1Ran` — `true` when Layer 1 (`layers/ai-review.md`) ran in this
+  review; `false` when the tier skipped it (Trivial) or `--quick` was set.
+- `layer1Committed` — `true` when Layer 1 made at least one fix commit:
+  `.envoy/review/l1-base` exists (Apply Fixes writes it before the first
+  fix) and `git rev-list --count "$(cat .envoy/review/l1-base)"..HEAD` is
+  greater than 0. Otherwise `false`.
+
+Run `init` only when `layer1Ran` is `false`, to start an empty pass so the
+status below is still computed. Never run `init` after Layer 1 ran: it
+starts a new pass and drops that pass's findings.
+
+```bash
+# only when layer1Ran is false
+$FINDINGS_CLI init . --issue <issue> --branch <branch>
+```
+
+`init` carries only rejected and waived findings forward, so the status is
+then `approved` with those counts and the Layer 1 entry is `'skipped'`.
+A corrupt or invalid findings file is moved aside to
+`findings.corrupt-<time>.json` first (stderr names it) and init starts fresh.
+
+Then run the findings CLI once (expand `$FINDINGS_CLI` to the full
+command) and keep its output as `statusOutput`:
+
+```bash
+$FINDINGS_CLI status .
+```
+
+`findingsStatus` and `findingsCounts` both come from this one output, so
+the Layer 1 row of the report and the handoff's Layer 1 entry come from the
+same command: `findingsStatus` is the first line; `findingsCounts` are the
+`open`, `fixed`, `waived`, `rejected`, `reported` and `needs_validation`
+lines. `findings` is the total of the counts; `waived` and `rejected` are
+those counts. If the first word is not `approved` or `changes-required`
+(for example the CLI printed an error), stop and report the output; do not
+write the handoff. Never type `approved` yourself.
 
 Every layer's status is a **named variable set by that layer when it ran**
 — `'passed'`, `'fixed'`, `'skipped'`, or `'failed'` (the enum the schema
@@ -223,7 +286,22 @@ decision. A layer that did not run for this tier is `'skipped'`.
 // Set by each layer as it completes — never hardcode a status here.
 const lintStatus     = /* Layer 0    */ 'passed';
 const cleanupStatus  = /* Layer 0.5  */ 'fixed';
-const aiReviewStatus = /* Layer 1    */ 'fixed';
+// Layer 1: parse the one `$FINDINGS_CLI status .` output (statusOutput, above).
+const [findingsStatus, ...countLines] = statusOutput.trim().split('\n');
+if (!['approved', 'changes-required'].includes(findingsStatus)) {
+  throw new Error(`findings status not readable: ${statusOutput}`); // stop: no handoff
+}
+const findingsCounts = {};
+for (const line of countLines) {
+  const m = line.match(/^(\w+): (\d+)$/);
+  if (m) findingsCounts[m[1]] = Number(m[2]);
+}
+// changes-required → 'failed'; approved → 'fixed' when Layer 1 committed
+// fixes, else 'passed'. layer1Ran / layer1Committed: see above.
+const aiReviewStatus = !layer1Ran ? 'skipped'
+  : findingsStatus === 'changes-required' ? 'failed'
+  : layer1Committed ? 'fixed' : 'passed';
+const reviewCount = Object.values(findingsCounts).reduce((a, b) => a + b, 0);
 const visualStatus   = /* Layer 2    */ 'skipped';
 const docsStatus     = /* Layer 3    */ 'skipped';
 // testsLayerStatus  — Layer 0.75, or its post-Layer-1 re-run (see above).
@@ -235,19 +313,23 @@ const testsLayerEntry =
     ? { name: 'tests', status: 'skipped', findings: 0, note: 'skipped — no test command resolved' }
     : { name: 'tests', status: testsLayerStatus, findings: 0 };
 
-const allLayersPassed = ![lintStatus, cleanupStatus, testsLayerEntry.status, aiReviewStatus, visualStatus, docsStatus]
+// Every layer except Layer 1, which decides through findingsStatus.
+const allLayersPassed = ![lintStatus, cleanupStatus, testsLayerEntry.status, visualStatus, docsStatus]
   .includes('failed');
 
 const handoff = {
   $schemaVersion: '1',
   issueNumber: handoffIn.issueNumber,
   branch: handoffIn.branch,
-  reviewStatus: allLayersPassed ? 'approved' : 'needs-fixes',
+  // First word of `$FINDINGS_CLI status .` when no other layer failed;
+  // a failed tests/lint/other layer still blocks with needs-fixes.
+  reviewStatus: allLayersPassed ? findingsStatus : 'needs-fixes',
   layers: [
     { name: 'lint', status: lintStatus, findings: lintCount },
     { name: 'cleanup', status: cleanupStatus, findings: cleanupCount },
     testsLayerEntry,
-    { name: 'ai-review', status: aiReviewStatus, findings: reviewCount },
+    { name: 'ai-review', status: aiReviewStatus, findings: reviewCount,
+      waived: findingsCounts.waived, rejected: findingsCounts.rejected },
     { name: 'visual', status: visualStatus, findings: 0 },
     { name: 'docs', status: docsStatus, findings: 0 },
   ],
@@ -258,10 +340,11 @@ const handoff = {
 fs.mkdirSync('.envoy/review', { recursive: true });
 fs.writeFileSync('.envoy/review/handoff-to-finalize.json', JSON.stringify(handoff, null, 2));
 
-require('../../lib/ledger').appendEvent(process.cwd(), { type: 'handoff-written', from: 'review', to: 'finalize' });
+require('${CLAUDE_SKILL_DIR}/../../lib/ledger').appendEvent(process.cwd(), { type: 'handoff-written', from: 'review', to: 'finalize' });
 ```
 
-Finalize preflight requires `reviewStatus === "approved"`; any other value blocks finalize.
+Finalize preflight requires `reviewStatus === "approved"`; any other value
+(`changes-required`, `needs-fixes`) blocks finalize.
 
 ---
 
@@ -274,7 +357,8 @@ pickup → review → finalize
 
 **Spawns (leaf subagents only — no nested spawning):**
 - Layer 0.5: fresh cleanup agent (inline prompt)
-- Layer 1: `envoy:code-reviewer`
+- Layer 1: `envoy:code-reviewer`, plus `envoy:security-audit` in the same message (when securitySensitive)
+- Layer 1: `envoy:finding-refuter` (after both reviewers, before any fix)
 
 **Invokes (via Skill tool):**
 - Layer 2: `envoy:visual-review`

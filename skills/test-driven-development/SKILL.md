@@ -191,6 +191,8 @@ Confirm:
 
 **Test fails?** Fix the code, not the test.
 
+**Mutation check (once, after GREEN):** prove the test can fail. Change one condition in the implementation (flip `>` to `>=`, negate a guard), run the test, see red, then undo the change, re-run the test and confirm green again. A test that stays green does not test that condition: rewrite it until the mutation turns it red.
+
 The full suite (all tests, checking for regressions) is a review-time gate — it runs once, at /envoy:review — not after every GREEN.
 
 ### REFACTOR - Clean Up
@@ -212,7 +214,9 @@ The full suite (all tests, checking for regressions) is a review-time gate — i
 | **Minimal** | One thing. "and" in name? Split it. | `CreateUser_ValidatesEmailAndNameAndPhone` |
 | **Clear** | Name describes behavior | `Test1`, `TestCreateUser` |
 | **Real** | Tests actual code path | Mocks everything, tests mock behavior |
-| **Fast** | Runs in milliseconds | Needs database/network |
+| **Fast** | Unit test runs in milliseconds. A test that needs a database or network is not bad: it goes in the database lane and is marked so (`[Trait("Category","Database")]`, `*.db.test.ts`); that lane runs outside the fast red/green loop, at review time or in CI | A slow unit test not marked into its lane (sleeps, waits on real time) |
+| **Literal expected** | The expected value is a literal (`expect(total).toBe(42)`), never recomputed with the implementation's logic | `expect(total).toBe(items.reduce((s, i) => s + i.price, 0))` mirrors the code and passes when both are wrong |
+| **Public interface** | Asserts through the public interface: inputs in, outputs and visible effects out | Reaches into private fields or internal helpers |
 
 ## Why Order Matters
 
@@ -291,6 +295,7 @@ Before marking work complete:
 - [ ] Watched each test fail before implementing
 - [ ] Each test failed for expected reason (feature missing, not typo)
 - [ ] Wrote minimal code to pass each test
+- [ ] Ran one mutation check after GREEN, saw the test go red, undid it and saw it green again
 - [ ] All tests pass
 - [ ] Output clean (no errors, warnings)
 - [ ] Tests use real code (mocks only if unavoidable)
@@ -352,6 +357,8 @@ public async Task<User> CreateUserAsync(CreateUserDto dto)
 $ dotnet test --filter "WithEmptyEmail"
 PASS
 ```
+
+**Mutation check:** negate the guard (`if (!string.IsNullOrWhiteSpace(dto.Email))`), run the filter, see red, undo, re-run the filter and confirm green again.
 
 The full suite is a review-time gate — it runs once, at /envoy:review — not per cycle.
 

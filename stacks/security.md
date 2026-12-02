@@ -339,6 +339,37 @@ builder.Services.AddSession(options =>
 - [ ] DTOs used (no mass assignment)
 - [ ] Sensitive data not logged
 
+## Sensitive Paths
+
+A change to a path that matches one of these globs makes review preflight set `securitySensitive: true`, so the security auditor runs. One glob per bullet; syntax in `lib/stack-loader.js` `sensitiveGlobToRegExp()`.
+
+- `**/.env`
+- `**/.env.*`
+- `**/*.env`
+- `**/secrets/**`
+- `**/*secret*`
+- `**/credentials*`
+- `**/*.pem`
+- `**/*.key`
+- `**/*.pfx`
+- `**/.npmrc`
+- `**/auth/**`
+- `**/authentication/**`
+- `**/authorization/**`
+- `**/permissions/**`
+- `**/*.routes.js`
+- `**/*.routes.ts`
+- `**/upload*/**`
+- `**/*upload*`
+- `hooks/**`
+- `.husky/**`
+- `.githooks/**`
+- `scripts/**`
+- `bin/**`
+- `**/*.sh`
+- `**/*.bash`
+- `**/*.ps1`
+
 ## Resources
 
 - [OWASP Top 10](https://owasp.org/www-project-top-ten/)

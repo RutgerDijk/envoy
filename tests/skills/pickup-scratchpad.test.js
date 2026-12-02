@@ -136,6 +136,26 @@ for (const strategy of ['sequential', 'batch', null]) {
   });
 }
 
+test('the ### Scratchpad init command is an absolute preflight path, not an unsubstituted ${CLAUDE_SKILL_DIR}', () => {
+  const r = run(setup('parallel', DISJOINT));
+  const sec = scratchpadSection(r.out);
+  assert.ok(sec, r.out);
+  assert.ok(!/\$\{?CLAUDE_(SKILL_DIR|PLUGIN_ROOT)/.test(sec), `preflight output is not substituted:\n${sec}`);
+  assert.ok(sec.includes(`node "${PREFLIGHT}" --init-scratchpad`), `expected node "${PREFLIGHT}" --init-scratchpad:\n${sec}`);
+});
+
+test('no rigid preflight.js prints ${CLAUDE_SKILL_DIR} or $CLAUDE_PLUGIN_ROOT', () => {
+  const bad = [];
+  for (const skill of fs.readdirSync(path.join(REPO_ROOT, 'skills'))) {
+    const f = path.join(REPO_ROOT, 'skills', skill, 'preflight.js');
+    if (!fs.existsSync(f)) continue;
+    fs.readFileSync(f, 'utf8').split('\n').forEach((l, i) => {
+      if (/\$\{CLAUDE_SKILL_DIR\}|\$\{?CLAUDE_PLUGIN_ROOT/.test(l)) bad.push(`skills/${skill}/preflight.js:${i + 1}`);
+    });
+  }
+  assert.deepStrictEqual(bad, []);
+});
+
 test('single task: no ### Scratchpad section', () => {
   const dir = setup('parallel', [task('task-1', ['lib/a.js'])]);
   const r = run(dir);
@@ -448,7 +468,7 @@ test('prompts.md: implementers post, re-read the briefing before committing, and
   assert.ok(PROMPTS.includes('--scratchpad-post'), 'post command');
   assert.ok(PROMPTS.includes('--scratchpad-done'), 'done command');
   assert.ok(/before (each )?commit/i.test(PROMPTS), 're-read before committing');
-  assert.ok(PROMPTS.includes('${CLAUDE_SKILL_DIR}/preflight.js --scratchpad-post'), 'via CLAUDE_SKILL_DIR');
+  assert.ok(PROMPTS.includes('<plugin root from SKILL.md>/skills/pickup/preflight.js" --scratchpad-post'), 'via the plugin root from SKILL.md');
   assert.ok(/fails[^.]*retry/i.test(PROMPTS), 'retry a failed post/done');
   assert.ok(/never skip/i.test(PROMPTS), 'never skip reporting');
 });
@@ -481,6 +501,118 @@ test('cleanup residue check still removes .envoy-scratchpad.json', () => {
   assert.ok(clean && clean.includes('.envoy-scratchpad.json'), clean);
   const verify = CLEANUP.split('\n').find((l) => l.includes('status --porcelain --ignored'));
   assert.ok(verify && verify.includes('.envoy-scratchpad.json'), verify);
+});
+
+// ---------------------------------------------------------------------------
+console.log('\n  preflight --ready — dependency-ready task ids (#100 copilot-review)');
+
+function withTasks(tasks) {
+  const t = (id, files, dependsOn) => ({ ...task(id, files), ...(dependsOn ? { dependsOn } : {}) });
+  return tasks.map(([id, files, deps]) => t(id, files, deps));
+}
+
+function writeSession(dir, statuses) {
+  fs.mkdirSync(path.join(dir, '.envoy', 'pickup'), { recursive: true });
+  const session = {
+    $schemaVersion: '1',
+    branch: 'feature/x',
+    issueNumber: 41,
+    tasks: Object.entries(statuses).map(([id, status]) => ({ id, status })),
+  };
+  const file = path.join(dir, '.envoy', 'pickup', 'session.json');
+  fs.writeFileSync(file, JSON.stringify(session, null, 2));
+  return file;
+}
+
+// A overlaps C (batched); B is disjoint but dependsOn A.
+const AB = withTasks([['A', ['lib/shared.js']], ['B', ['lib/b.js'], ['A']], ['C', ['lib/shared.js']]]);
+
+test('--ready prints the ready ids one per line, skipping a task whose dependency is not done', () => {
+  const dir = setup('parallel', AB);
+  writeSession(dir, { A: 'pending', B: 'pending', C: 'pending' });
+  const r = run(dir, ['--ready']);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), ['A', 'C']);
+});
+
+test('--ready releases the dependent task once its dependency is done in session state', () => {
+  const dir = setup('parallel', AB);
+  writeSession(dir, { A: 'done', B: 'pending', C: 'done' });
+  const r = run(dir, ['--ready']);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), ['B']);
+});
+
+test('--ready with every task done prints nothing and exits 0', () => {
+  const dir = setup('parallel', AB);
+  writeSession(dir, { A: 'done', B: 'done', C: 'done' });
+  const r = run(dir, ['--ready']);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.strictEqual(r.stdout.trim(), '');
+});
+
+test('--ready on a dependency cycle exits 1 and prints no ids', () => {
+  // In an acyclic, validated plan some unfinished task is always ready, so an
+  // empty list means all done; a cycle is rejected by orderByDependencies.
+  const dir = setup('parallel', withTasks([['A', ['lib/a.js'], ['B']], ['B', ['lib/b.js'], ['A']]]));
+  writeSession(dir, { A: 'pending', B: 'pending' });
+  const r = run(dir, ['--ready']);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.ok(/cycle/i.test(r.out), r.out);
+  assert.strictEqual(r.stdout.split('\n').filter((l) => /^[AB]$/.test(l)).length, 0);
+});
+
+test('--ready reads only: session.json and the tasks file stay byte-identical, no scratchpad is written', () => {
+  const dir = setup('parallel', AB);
+  const sessionFile = writeSession(dir, { A: 'done', B: 'pending', C: 'pending' });
+  const tasksFile = path.join(dir, '.envoy-tasks', '41.json');
+  const s0 = fs.readFileSync(sessionFile, 'utf8');
+  const t0 = fs.readFileSync(tasksFile, 'utf8');
+  const r = run(dir, ['--ready']);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.strictEqual(fs.readFileSync(sessionFile, 'utf8'), s0);
+  assert.strictEqual(fs.readFileSync(tasksFile, 'utf8'), t0);
+  assert.ok(!fs.existsSync(path.join(dir, PAD)), 'no scratchpad');
+});
+
+test('--ready with no session file treats every task as not done', () => {
+  const dir = setup('parallel', AB);
+  const r = run(dir, ['--ready']);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), ['A', 'C']);
+  assert.ok(!fs.existsSync(path.join(dir, '.envoy', 'pickup', 'session.json')), 'never creates session state');
+});
+
+test('--ready with a corrupt session file exits 1 and leaves it untouched', () => {
+  const dir = setup('parallel', AB);
+  const file = path.join(dir, '.envoy', 'pickup', 'session.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '{not json');
+  const r = run(dir, ['--ready']);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), '{not json');
+});
+
+test('--ready rejects extra arguments with exit 2 and the usage names --ready', () => {
+  const dir = setup('parallel', AB);
+  const r = run(dir, ['--ready', 'extra']);
+  assert.strictEqual(r.code, 2, r.out);
+  assert.ok(/Usage:[^\n]*--ready/.test(r.out), r.out);
+  assert.ok(!/Unknown argument: --ready\b(?! takes)/.test(r.out), 'the flag itself is known');
+});
+
+test('tdd.md dispatches only ready tasks: --ready in the guarded ENVOY_ROOT form, recomputed after each wave', () => {
+  const s12 = stepBody(TDD, 12).replace(/\s+/g, ' ');
+  const s13raw = stepBody(TDD, 13);
+  const s13 = s13raw.replace(/\s+/g, ' ');
+  assert.ok(s13raw.includes('node "$ENVOY_ROOT/skills/pickup/preflight.js" --ready'), 'Step 13 runs --ready through $ENVOY_ROOT');
+  assert.ok(/only ready tasks/i.test(s12) || /only ready tasks/i.test(s13), 'a wave or batch holds only ready tasks');
+  assert.ok(/after each wave/i.test(s13) && /recompute/i.test(s13), 'recompute the ready set after each wave');
+  assert.ok(/(batch|batched)[^.]*(or|and) (excluded|--exclude)[^.]*wait|waits?[^.]*until[^.]*dependency is done/i.test(s12 + ' ' + s13),
+    'a task whose dependency is batched or excluded waits until that dependency is done');
+  assert.ok(!/For each task, in the `dependsOn` order preflight printed/.test(s13raw), 'no plain topological for-each');
+  assert.ok(/prints nothing/i.test(s13) && /all tasks (are )?done/i.test(s13), 'empty output means all tasks are done');
+  assert.ok(/only `?blocked`? tasks[^.]*stop[^.]*ask the user/i.test(s13), 'a ready set of only blocked tasks stops and asks the user');
 });
 
 // ---------------------------------------------------------------------------

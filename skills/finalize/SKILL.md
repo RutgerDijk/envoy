@@ -31,6 +31,13 @@ allowed-tools:
 - [ ] Steps 9, 11: Final verification and ship report (`steps/verify.md`)
 - [ ] Step 10: Wiki sync if `docs/wiki/` changed (`steps/wiki.md`)
 
+**Plugin root:** `${CLAUDE_SKILL_DIR}/../..`
+
+Claude Code fills in that path only in this file. Step files get no
+substitution, and the Bash tool sets neither `CLAUDE_SKILL_DIR` nor
+`CLAUDE_PLUGIN_ROOT`. Where they say `<plugin root from SKILL.md>`, write
+this absolute path in; their shell blocks set it as `ENVOY_ROOT`.
+
 # Finalize
 
 ## Overview
@@ -83,7 +90,7 @@ fi
 # 4. PR-split advisory: warn (ask-only) when the diff touches >150 files
 FILE_COUNT=$(git diff --name-only origin/main...HEAD | wc -l | tr -d ' ')
 FILE_COUNT="$FILE_COUNT" node -e '
-  const { proposeSplit } = require("./lib/pr-size-check.js");
+  const { proposeSplit } = require("${CLAUDE_SKILL_DIR}/../../lib/pr-size-check.js");
   const advisory = proposeSplit(Number(process.env.FILE_COUNT));
   if (advisory) {
     console.log(advisory.message);
@@ -100,7 +107,7 @@ FILE_COUNT="$FILE_COUNT" node -e '
 # intersection (lib/main-drift.js computeDrift) — drift with NO overlapping
 # files is informational only; only overlapping-file drift stops and asks.
 node -e '
-  const { computeDrift } = require("./lib/main-drift.js");
+  const { computeDrift } = require("${CLAUDE_SKILL_DIR}/../../lib/main-drift.js");
   const result = computeDrift(process.cwd());
   console.log(result.message);
   if (result.hasDrift) console.log("__ENVOY_MAIN_DRIFT__");
@@ -148,15 +155,21 @@ as one PR anyway"), `IS_FINAL_PR` stays `true`.
 
 ```bash
 ISSUE_NUMBER="<issue-number>" IS_FINAL_PR="${IS_FINAL_PR:-true}" node -e '
-  const { prLinkedIssueLine } = require("./lib/pr-size-check.js");
+  const { prLinkedIssueLine } = require("${CLAUDE_SKILL_DIR}/../../lib/pr-size-check.js");
   console.log(prLinkedIssueLine(Number(process.env.ISSUE_NUMBER), process.env.IS_FINAL_PR === "true"));
 ' > /tmp/envoy-linked-issue-line.txt
 LINKED_ISSUE_LINE=$(cat /tmp/envoy-linked-issue-line.txt)
 ```
 
 Write the body to a per-worktree file (`.envoy/finalize/pr-body.md`, gitignored),
-append the compliance trail, then create the PR from that file — one `&&`
-chain, so a failed write never ships a stale body. The trail command prints a blank line, `## Envoy trail`, and
+append the review evidence and the compliance trail, then create the PR from
+that file — one `&&` chain, so a failed write never ships a stale body. There
+is no test check-box list: the evidence command prints `## Review evidence`
+(one line per review layer with its status and counts, then each waived
+finding with its reason, from `.envoy/review/handoff-to-finalize.json` and
+`.envoy/review/findings.json`) and `## Reversibility` (`two-way`, or
+`one-way: <reason>` when a changed file in the handoff's commit range matches a
+`## One-Way Changes` glob of a detected stack). It always exits 0. The trail command prints a blank line, `## Envoy trail`, and
 the branch's ledger trail in a fenced code block (cleanup shows as `pending`
 — it cannot have run before merge; home paths are redacted). With no ledger
 it prints a "Nothing recorded" section and still exits 0, so PR creation is
@@ -173,11 +186,6 @@ cat > .envoy/finalize/pr-body.md <<PREOF &&
 
 - **Implementation:** <main work summary>
 
-## Test Plan
-
-- [ ] Unit tests pass
-- [ ] E2E tests pass
-
 ## Linked Issue
 
 $LINKED_ISSUE_LINE
@@ -186,6 +194,7 @@ $LINKED_ISSUE_LINE
 
 *Created with Envoy*
 PREOF
+node "${CLAUDE_SKILL_DIR}/../../lib/pr-evidence.js" --pr-body "$(git rev-parse --show-toplevel)" >> .envoy/finalize/pr-body.md &&
 node "${CLAUDE_SKILL_DIR}/../../lib/compliance.js" --pr-body "$(git rev-parse --show-toplevel)" >> .envoy/finalize/pr-body.md &&
 gh pr create --title "<title>" --body-file .envoy/finalize/pr-body.md
 ```
