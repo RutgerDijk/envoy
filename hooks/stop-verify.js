@@ -48,7 +48,7 @@ const { runAffectedCommand, tailLines } = require(path.join(PLUGIN_ROOT, 'lib', 
 // 2 min: plus the runner's 15 s backstop it stays under the hooks.json
 // timeout (180 s), so Claude Code never kills the hook before the runner's
 // process-group cleanup runs.
-const DEFAULT_TIMEOUT_MS = 120000;
+const DEFAULT_TIMEOUT_MS = 60000;
 const TAIL_LINES = 40;
 const TEST_DIRS = new Set(['test', 'tests', '__tests__', 'spec']);
 

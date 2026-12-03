@@ -112,7 +112,7 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/hook-runner.js\" stop-verify",
-            "timeout": 180,
+            "timeout": 90,
             "_profiles": ["standard", "strict"]
           },
           {
