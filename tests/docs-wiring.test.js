@@ -41,6 +41,18 @@ test('README hook table lists output-compress as a PostToolUse hook', () => {
   assert.ok(/^\| `output-compress` \| PostToolUse \|/m.test(read('README.md')));
 });
 
+test('README hook table lists git-guard as a PreToolUse hook (#101)', () => {
+  assert.ok(/^\| `git-guard` \| PreToolUse \|/m.test(read('README.md')));
+});
+
+test('README hook table lists stop-verify as a Stop hook (#101)', () => {
+  assert.ok(/^\| `stop-verify` \| Stop \|/m.test(read('README.md')));
+});
+
+test('README names no removed cost-tracker hook (#101)', () => {
+  assert.ok(!/cost-tracker/.test(read('README.md')));
+});
+
 test('Context-Efficiency overview has a Used By column', () => {
   assert.ok(/^\| Library \| Purpose \| Used By \|/m.test(read(CE)));
 });
