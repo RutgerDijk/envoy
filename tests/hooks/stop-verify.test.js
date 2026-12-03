@@ -152,6 +152,22 @@ test('hook-runner HOOK_PROFILES has stop-verify for standard+strict', () => {
   assert.deepStrictEqual(HOOK_PROFILES['stop-verify'], ['standard', 'strict']);
 });
 
+test('ENVOY_STOP_VERIFY_TIMEOUT_MS is capped below the hooks.json backstop', () => {
+  const cfg = JSON.parse(fs.readFileSync(HOOKS_JSON, 'utf8'));
+  const e = cfg.hooks.Stop.flatMap((g) => g.hooks).find((h) => /stop-verify$/.test(h.command));
+  const { timeoutMs, MAX_TIMEOUT_MS } = require(path.join(REPO_ROOT, 'hooks', 'stop-verify.js'));
+  assert.ok(e.timeout * 1000 > MAX_TIMEOUT_MS + 15000, `${MAX_TIMEOUT_MS} ms cap leaves no room for the runner backstop`);
+  const prev = process.env.ENVOY_STOP_VERIFY_TIMEOUT_MS;
+  try {
+    process.env.ENVOY_STOP_VERIFY_TIMEOUT_MS = '600000';
+    assert.strictEqual(timeoutMs(), MAX_TIMEOUT_MS);
+    process.env.ENVOY_STOP_VERIFY_TIMEOUT_MS = '3000';
+    assert.strictEqual(timeoutMs(), 3000);
+  } finally {
+    if (prev === undefined) delete process.env.ENVOY_STOP_VERIFY_TIMEOUT_MS; else process.env.ENVOY_STOP_VERIFY_TIMEOUT_MS = prev;
+  }
+});
+
 test('hooks.json timeout exceeds the default command timeout plus the runner backstop', () => {
   const cfg = JSON.parse(fs.readFileSync(HOOKS_JSON, 'utf8'));
   const e = cfg.hooks.Stop.flatMap((g) => g.hooks).find((h) => /stop-verify$/.test(h.command));
