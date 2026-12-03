@@ -45,16 +45,17 @@ const { appendObserveLog } = require('./observe-gate');
 const { resolveTestCommands, buildAffectedCommand } = require(path.join(PLUGIN_ROOT, 'lib', 'test-commands'));
 const { runAffectedCommand, tailLines } = require(path.join(PLUGIN_ROOT, 'lib', 'affected-runner'));
 
-// 2 min: plus the runner's 15 s backstop it stays under the hooks.json
-// timeout (180 s), so Claude Code never kills the hook before the runner's
-// process-group cleanup runs.
+// The command timeout plus the runner's 15 s backstop must stay under the
+// hooks.json timeout (90 s), so Claude Code never kills the hook before the
+// runner's process-group cleanup runs. MAX_TIMEOUT_MS caps the env override.
 const DEFAULT_TIMEOUT_MS = 60000;
+const MAX_TIMEOUT_MS = 70000;
 const TAIL_LINES = 40;
 const TEST_DIRS = new Set(['test', 'tests', '__tests__', 'spec']);
 
 function timeoutMs() {
   const n = Number(process.env.ENVOY_STOP_VERIFY_TIMEOUT_MS);
-  return Number.isInteger(n) && n > 0 ? n : DEFAULT_TIMEOUT_MS;
+  return Number.isInteger(n) && n > 0 ? Math.min(n, MAX_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
 }
 
 /**
@@ -105,7 +106,7 @@ function isRedStep(root, files) {
 }
 
 // A working copy older than this cannot belong to a live run: Claude Code
-// kills the hook at the hooks.json timeout (180 s). It covers a SIGKILLed
+// kills the hook at the hooks.json timeout (90 s). It covers a SIGKILLed
 // run whose pid the OS has since given to an unrelated live process.
 const STALE_COPY_MS = 5 * 60 * 1000;
 
@@ -301,4 +302,4 @@ if (require.main === module) {
   process.exit(run(input) === 2 ? 2 : 0);
 }
 
-module.exports = { run, isTestFile, isRedStep, DEFAULT_TIMEOUT_MS };
+module.exports = { run, isTestFile, isRedStep, timeoutMs, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS };
