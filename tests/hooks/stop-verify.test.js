@@ -156,8 +156,9 @@ test('hooks.json timeout exceeds the default command timeout plus the runner bac
   const cfg = JSON.parse(fs.readFileSync(HOOKS_JSON, 'utf8'));
   const e = cfg.hooks.Stop.flatMap((g) => g.hooks).find((h) => /stop-verify$/.test(h.command));
   const { DEFAULT_TIMEOUT_MS } = require(path.join(REPO_ROOT, 'hooks', 'stop-verify.js'));
-  assert.ok(Number.isInteger(DEFAULT_TIMEOUT_MS) && DEFAULT_TIMEOUT_MS <= 120000);
+  assert.strictEqual(DEFAULT_TIMEOUT_MS, 60000);
   assert.ok(e.timeout * 1000 > DEFAULT_TIMEOUT_MS + 15000, `${e.timeout}s too short`);
+  assert.ok(e.timeout <= 90, `${e.timeout}s backstop holds a stuck Stop longer than needed`);
 });
 
 process.stdout.write('\n\x1b[1maccumulator -> pending file\x1b[0m\n');
