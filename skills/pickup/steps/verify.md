@@ -28,7 +28,10 @@ leave test workers running. For a suite that needs longer than 9 minutes,
 raise `ENVOY_AFFECTED_TIMEOUT_MS` and use `run_in_background: true`:
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/preflight.js --verify-affected <task-base-sha>
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
+node "$ENVOY_ROOT/skills/pickup/preflight.js" --verify-affected <task-base-sha>
 ```
 
 Act on the first line:
