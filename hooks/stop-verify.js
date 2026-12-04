@@ -46,10 +46,11 @@ const { resolveTestCommands, buildAffectedCommand } = require(path.join(PLUGIN_R
 const { runAffectedCommand, tailLines } = require(path.join(PLUGIN_ROOT, 'lib', 'affected-runner'));
 
 // The command timeout plus the runner's 15 s backstop must stay under the
-// hooks.json timeout (90 s), so Claude Code never kills the hook before the
-// runner's process-group cleanup runs. MAX_TIMEOUT_MS caps the env override.
+// hooks.json timeout (90 s) with 10 s to spare for hook startup and git
+// calls, so Claude Code never kills the hook before the runner's
+// process-group cleanup runs. MAX_TIMEOUT_MS caps the env override.
 const DEFAULT_TIMEOUT_MS = 60000;
-const MAX_TIMEOUT_MS = 70000;
+const MAX_TIMEOUT_MS = 65000;
 const TAIL_LINES = 40;
 const TEST_DIRS = new Set(['test', 'tests', '__tests__', 'spec']);
 

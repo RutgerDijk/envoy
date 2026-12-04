@@ -8,7 +8,7 @@
  * Usage: node hook-runner.js <hook-name> [stdin-data]
  *
  * Hook profiles:
- *   minimal  — config-protection only
+ *   minimal  — session start, config protection and the edit/bash/issue guards
  *   standard — all hooks (default)
  *   strict   — all hooks + additional verification gates
  */

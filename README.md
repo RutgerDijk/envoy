@@ -258,7 +258,7 @@ Control which hooks run via `ENVOY_HOOK_PROFILE`:
 
 | Profile | Hooks | Use Case |
 |---------|-------|----------|
-| `minimal` | config-protection, edit/bash guards (incl. git-guard), issue-create-guard, pre-compact | Low overhead, essential protection |
+| `minimal` | session-start, config-protection, edit-guard-combined, bash-guard-combined (runs git-guard), issue-create-guard, pre-compact | Low overhead, essential protection |
 | `standard` | All hooks (default) | Full automation |
 | `strict` | All hooks + verification gates | Maximum safety |
 

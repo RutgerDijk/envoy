@@ -5,7 +5,7 @@
 Claude Code's `TaskCompleted` hook never fires for pickup: pickup tracks
 tasks in `.envoy-tasks/<n>.json`, not in the Claude Code task list. So
 Step 13 runs this check itself, after item 7 (Commit) and before item 8
-(Update session state).
+(mark the task done in session state).
 
 - **Command source:** `lib/test-commands.js` — the project-wide
   `resolveTestCommands(cwd).affected` (the `affected:` line of the
@@ -40,7 +40,7 @@ Act on the first line:
 |--------|---------|----|
 | `## STATUS: ok` + `Affected check passed.` | The affected tests pass | Go to item 8: mark the task done |
 | `## STATUS: ok` + `Affected check skipped: …` | No `affected:` command, or no changed files | Go to item 8, as today |
-| `## STATUS: fatal` | The command failed or timed out | Do NOT run `session-state.js task <id> done`. Send the command and its output tail to the implementer as a fix round, commit the fix, then run this check again with the same `<task-base-sha>` |
+| `## STATUS: fatal` | The command failed or timed out | Do NOT run `session-state.js task <id> done`. Send the command and its output tail to the implementer as a fix round, commit the fix, then run this check again with the same `<task-base-sha>`. These rounds count toward item 5's limit of three; after the third failure, stop and surface the failure to the user |
 | `## STATUS: degraded` | An `affected:` command exists, but Envoy could not run the check (no git, bad base sha) | This is NOT a pass. Surface the reason to the user before you mark the task done |
 
 The command runs in its own process group. On timeout, and when the
