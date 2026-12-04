@@ -7,7 +7,7 @@ description: Use when starting any conversation - establishes how to find and us
 
 ## The Rule
 
-**Check for skills BEFORE ANY RESPONSE.** This includes clarifying questions. Even 1% chance a skill applies means invoke it first.
+When a task matches a skill in the table below, invoke that skill before you start the work. A skill is not needed for a question that no skill covers.
 
 ## Skill Discovery
 
@@ -30,19 +30,6 @@ When you receive a task, check if any Envoy skill applies:
 | Add API documentation | `envoy:docstrings` |
 | Sync wiki documentation | `envoy:wiki-sync` |
 | Create new Envoy skill | `envoy:envoy-authoring` (writing-skills step) |
-
-## Red Flags
-
-These thoughts mean STOP - you're rationalizing:
-
-| Thought | Reality |
-|---------|---------|
-| "This is just a simple question" | Questions are tasks. Check for skills. |
-| "Let me explore first" | Skills tell you HOW to explore. Check first. |
-| "This doesn't need a skill" | If a skill exists, use it. |
-| "I remember this skill" | Skills evolve. Read current version. |
-| "The skill is overkill" | Simple things become complex. Use it. |
-| "I'll just do this one thing first" | Check BEFORE doing anything. |
 
 ## Skill Priority
 

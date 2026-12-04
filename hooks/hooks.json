@@ -111,6 +111,12 @@
           },
           {
             "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/hook-runner.js\" stop-verify",
+            "timeout": 90,
+            "_profiles": ["standard", "strict"]
+          },
+          {
+            "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/hook-runner.js\" learning-extractor",
             "_profiles": ["standard", "strict"],
             "_async": true

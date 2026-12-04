@@ -72,8 +72,8 @@ function precisionTests(label, sec) {
     assert.ok(/replaces all/i.test(sec), 'missing "replaces all"'));
   test(`${label}: unsafe override falls back to stack-profile commands`, () =>
     assert.ok(/falls back/i.test(sec), 'missing "falls back"'));
-  test(`${label}: one unsafe line drops both lines`, () =>
-    assert.ok(/drops both/i.test(sec), 'missing "drops both"'));
+  test(`${label}: one unsafe line drops the other lines`, () =>
+    assert.ok(/drops (both|all)/i.test(sec), 'missing "drops both" / "drops all"'));
   test(`${label}: newline listed as a metacharacter`, () =>
     assert.ok(/newline/i.test(sec), 'missing newline'));
 }

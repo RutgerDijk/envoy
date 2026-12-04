@@ -166,6 +166,7 @@ For each task in a round:
    trims Reference first, then Context, and records the trim in the
    ledger. Write each section as a plain markdown file in `D=$(mktemp -d)` (recipe in `prompts.md`) and dispatch the implementer with everything the CLI prints after `===== PROMPT =====`, pasted unchanged — never a pointer-only prompt, which bypasses `contract.json`'s Iron-Law invariant. The implementer
    dispatches with `model: "opus"`; both reviewers with `model: "sonnet"`.
+   - BEFORE you dispatch: run `git rev-parse HEAD` and note the printed sha as this task's `<task-base-sha>` (a shell variable does not persist between Bash calls) — item 7's affected check needs it.
 3. Once the implementer completes, dispatch BOTH reviewers — spec
    compliance and code quality — **in the same message/turn**, so they
    run concurrently. Both are read-only (review-only prompts, no
@@ -216,6 +217,7 @@ For each task in a round:
    diff. A finding it confirms fixed is closed; one it reports again
    stays open for the next round.
 7. Commit.
+   - Run the per-task affected check in `verify.md` (`preflight.js --verify-affected <task-base-sha>`, the sha noted in item 2); on `fatal` do not mark the task done — fix round, then re-run.
 8. Mark the task `done` in session state (`session-state.js task <id> done`,
    as in Step 9 — `--ready` reads it) and update progress: `[===-------] N/Total tasks complete`
 

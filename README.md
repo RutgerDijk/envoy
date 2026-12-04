@@ -16,7 +16,7 @@ brainstorm → pickup → review → finalize → cleanup
 - **Review**: 5-layer local review (Cleanup, Lint, Sonnet AI, Visual, Docs) with complexity tiers
 - **Finalization**: Create PR, handle GitHub CodeRabbit comments, verify, ship
 - **Cleanup**: Remove worktrees and branches, clear session state, sync wiki
-- **Hooks**: Config protection, batch lint, build/test output compression, cost tracking, learning extraction
+- **Hooks**: Config protection, git guard, batch lint, affected-test check at reply end, build/test output compression, cost summary export, learning extraction
 - **Self-learning**: Graduated patterns, cross-PR CodeRabbit aggregation, user correction detection
 - **Token optimization**: ~60% cost savings via Sonnet AI review, selective stack loading, regex-first parsing
 - **Advanced patterns**: Plugin evals, search-first, iterative retrieval, completion signals
@@ -65,11 +65,13 @@ envoy/
 │   ├── hook-runner.js     # Profile-aware hook execution
 │   ├── session-start.sh   # Auto-loads Envoy on startup
 │   ├── config-protection.js    # Blocks linter config modifications
+│   ├── git-guard.js            # Blocks force push and destructive git commands
 │   ├── post-edit-accumulator.js # Tracks edits for batched lint
 │   ├── stop-batch-lint.js      # Runs lint once across all edits
+│   ├── stop-verify.js          # Runs affected tests on unverified edits
 │   ├── post-pr-poll.js         # Triggers CodeRabbit polling
 │   ├── output-compress.js      # Compresses noisy build/test output
-│   ├── cost-tracker.js         # Async JSONL token logging
+│   ├── cost-summary-export.js  # Async session token summary export
 │   └── learning-extractor.js   # Async review pattern learning
 ├── memory/                # Team learnings (committed, shared via git)
 │   ├── review-learnings.md     # Graduated patterns from AI review
@@ -239,11 +241,13 @@ Envoy uses hooks for automation without polluting the context window:
 | Hook | Type | Purpose |
 |------|------|---------|
 | `config-protection` | PreToolUse | Blocks linter/formatter config modifications |
+| `git-guard` | PreToolUse | Blocks force push and git commands that destroy uncommitted work (`ENVOY_OVERRIDE=1` bypasses) |
 | `post-edit-accumulator` | PostToolUse | Tracks edited files for batched processing |
 | `post-pr-poll` | PostToolUse | Triggers CodeRabbit polling after PR creation |
 | `output-compress` | PostToolUse | Compresses noisy `dotnet build`/`test`, `jest`/`vitest` and `cargo build`/`check`/`clippy` output; leaves it unchanged if a failure line would be lost |
 | `stop-batch-lint` | Stop | Runs lint once across all session edits |
-| `cost-tracker` | Stop (async) | Logs token usage to JSONL for optimization |
+| `stop-verify` | Stop | Runs the project's `affected:` test command on files edited since the last pass; logs would-block records (exits 2 under `strict`) |
+| `cost-summary-export` | Stop (async) | Exports a session token summary to `docs/costs/reports/` |
 | `learning-extractor` | Stop (async) | Saves recurring review patterns to memory |
 | `coderabbit-aggregator` | Stop (async) | Tracks CodeRabbit categories across PRs |
 | `correction-detector` | UserPromptSubmit | Detects user corrections via Haiku classification |
@@ -254,11 +258,11 @@ Control which hooks run via `ENVOY_HOOK_PROFILE`:
 
 | Profile | Hooks | Use Case |
 |---------|-------|----------|
-| `minimal` | config-protection, cost-tracker | Low overhead, essential protection |
+| `minimal` | session-start, config-protection, edit-guard-combined, bash-guard-combined (runs git-guard), issue-create-guard, pre-compact | Low overhead, essential protection |
 | `standard` | All hooks (default) | Full automation |
 | `strict` | All hooks + verification gates | Maximum safety |
 
-Override individual hooks: `ENVOY_DISABLED_HOOKS=cost-tracker,learning-extractor`
+Override individual hooks: `ENVOY_DISABLED_HOOKS=cost-summary-export,learning-extractor`
 
 ### Context Efficiency
 
