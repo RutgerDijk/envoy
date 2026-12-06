@@ -37,6 +37,9 @@
         "status": "fatal",
         "stdout_matches": "schema"
       }
-    }
+    },
+    {"name": "verify-affected: failing affected run → fatal; task must not be marked done", "args": ["--verify-affected", "HEAD~1"], "setup": {"git": true, "files": {"CLAUDE.md": "# Sandbox\n\n## Test Command\n\naffected: node affected-fail.js\n", "affected-fail.js": "console.log('affected files: ' + process.argv.slice(2).join(','));\nconsole.log('1 failing test: src/foo.test.js');\nprocess.exit(1);\n"}, "changes": {"src/foo.js": "module.exports = 1;\n"}}, "expected": {"status": "fatal", "stdout_matches": "node affected-fail\\.js 'src/foo\\.js'[\\s\\S]*1 failing test", "exit_code": 1, "artifacts_missing": [".envoy/pickup/session.json"]}},
+    {"name": "verify-affected: passing affected run → ok", "args": ["--verify-affected", "HEAD~1"], "setup": {"git": true, "files": {"CLAUDE.md": "# Sandbox\n\n## Test Command\n\naffected: node affected-pass.js\n", "affected-pass.js": "console.log('affected files: ' + process.argv.slice(2).join(','));\n"}, "changes": {"src/foo.js": "module.exports = 1;\n"}}, "expected": {"status": "ok", "stdout_matches": "Affected check passed[\\s\\S]*node affected-pass\\.js 'src/foo\\.js'", "exit_code": 0, "artifacts_missing": [".envoy/pickup/session.json"]}},
+    {"name": "verify-affected: no affected: line → ok, skipped (behaves as today)", "args": ["--verify-affected", "HEAD~1"], "setup": {"git": true, "files": {"README.md": "# Sandbox\n"}, "changes": {"src/foo.js": "module.exports = 1;\n"}}, "expected": {"status": "ok", "stdout_matches": "Affected check skipped: no affected: command", "exit_code": 0, "artifacts_missing": [".envoy/pickup/session.json"]}}
   ]
 }

@@ -30,6 +30,7 @@ Hooks receive JSON on stdin describing the event. They control behavior via exit
 | `post-edit-accumulator.js` | PostToolUse (Edit/Write) | Tracks edited files for batched processing |
 | `post-pr-poll.js` | PostToolUse (Bash) | Triggers CodeRabbit polling after `gh pr create` |
 | `stop-batch-lint.js` | Stop | Runs lint once across all session edits |
+| `stop-verify.js` | Stop | Runs the project's `affected:` test command on files edited since the last passing check. Observe-only by default: a failure is logged as a would-block record in `.envoy/observe-log.jsonl`; `ENVOY_HOOK_PROFILE=strict` exits 2. Skips when `stop_hook_active` is set or the newest commit is a TDD RED step (it only adds or modifies test files, and every pending file is in that commit or is a test file). Timeout: `ENVOY_STOP_VERIFY_TIMEOUT_MS` (default 60 s, capped at 65 s so the 90 s hooks.json limit never kills the hook before its cleanup) |
 | `learning-extractor.js` | Stop (async) | Saves recurring review patterns to memory |
 
 ## Config Protection
@@ -81,6 +82,20 @@ With hooks:
 1. `post-edit-accumulator` silently tracks each edited file to a temp file
 2. `stop-batch-lint` reads the accumulated list, deduplicates, runs lint once
 3. One lint output instead of N → significant context savings
+
+## Stop Verify
+
+`stop-verify` runs the project's `affected:` test command (from the `## Test Command` section) on the files edited since the last passing check. It is observe-only by default; see the table above.
+
+- **Trust boundary:** an `affected:` line in a project's CLAUDE.md now runs automatically on Stop after edits. Treat it like any other script the repo runs.
+- **It runs synchronously.** Claude's reply waits for the check, up to the timeout (default 60 s), on every Stop that has pending edits, in observe mode too. A slow `affected:` command delays every reply; keep it fast or lower `ENVOY_STOP_VERIFY_TIMEOUT_MS`.
+- **A crashed run's pending copy is recovered:** a `pending.<pid>.txt` left by a dead process, or older than 5 minutes (pid reused), is merged back on the next Stop.
+- **Edits through Bash are not tracked.** Only Edit/Write tool calls are recorded (`post-edit-accumulator`).
+- **Parallel with `stop-batch-lint`:** Stop hooks may run at the same time, so a formatter can rewrite files during the check.
+- **A known failure is not re-run:** the same files, sizes and mtimes with the same command skip the run and the log line until a file changes.
+- **Same repo only:** entries are checked only by a Stop whose cwd is in the same repo or worktree as the edited file.
+- **A fix outside the pending files** (a Bash edit, a fixture or env change) does not lift the known-failure skip until a pending file changes.
+- **`.envoy/` must be gitignored.** The pending list lives in `.envoy/stop-verify/`. `/envoy:doctor` checks the ignore entry.
 
 ## Hook Profiles
 

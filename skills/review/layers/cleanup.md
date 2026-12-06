@@ -2,9 +2,7 @@
 
 Announce: `Running Layer 0.5: Cleanup Pass...`
 
-**YOU MUST spawn an Agent tool call here. Inline cleanup without spawning an agent is wrong. Do not skip this.**
-
-Spawn a fresh cleanup agent that ONLY sees the diff — no implementation context, no conversation history. This is a focused mandate to remove AI-generated slop.
+Spawn a fresh cleanup Agent. It sees only the diff, with no implementation context or conversation history, so it removes AI-generated slop the author would keep.
 
 **Key principle:** Never add "don't do X" instructions to the implementing agent — let it implement freely, then run this focused cleanup.
 

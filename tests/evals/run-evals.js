@@ -32,17 +32,43 @@ function loadScenarios(file) {
   }
 }
 
+function writeFiles(sandbox, files) {
+  for (const [relPath, content] of Object.entries(files || {})) {
+    if (content === null || content === undefined) continue;
+    const full = path.join(sandbox, relPath);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    const str = typeof content === 'string' ? content : JSON.stringify(content, null, 2);
+    fs.writeFileSync(full, str);
+  }
+}
+
+// Git in the sandbox, isolated from the user's identity and signing config.
+function sandboxGit(sandbox, args) {
+  const r = spawnSync('git', [
+    '-c', 'user.name=envoy-eval', '-c', 'user.email=envoy-eval@example.invalid',
+    '-c', 'commit.gpgsign=false', ...args,
+  ], {
+    cwd: sandbox,
+    encoding: 'utf8',
+    // Ignore the user's global and system git config (hooks, templates, signing).
+    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+  });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr || r.error}`);
+}
+
+// setup.files are written first. With setup.git true, they are committed as
+// the base commit and setup.changes are committed on top, so a scenario can
+// pass HEAD~1 as "the base before the task".
 function applySetup(sandbox, setup) {
   if (!setup) return;
-  if (setup.files) {
-    for (const [relPath, content] of Object.entries(setup.files)) {
-      if (content === null || content === undefined) continue;
-      const full = path.join(sandbox, relPath);
-      fs.mkdirSync(path.dirname(full), { recursive: true });
-      const str = typeof content === 'string' ? content : JSON.stringify(content, null, 2);
-      fs.writeFileSync(full, str);
-    }
-  }
+  writeFiles(sandbox, setup.files);
+  if (!setup.git) return;
+  sandboxGit(sandbox, ['init', '-q']);
+  sandboxGit(sandbox, ['add', '-A']);
+  sandboxGit(sandbox, ['commit', '-q', '--allow-empty', '-m', 'eval base']);
+  writeFiles(sandbox, setup.changes);
+  sandboxGit(sandbox, ['add', '-A']);
+  sandboxGit(sandbox, ['commit', '-q', '--allow-empty', '-m', 'eval changes']);
 }
 
 function parseStatus(stdout) {
@@ -50,12 +76,12 @@ function parseStatus(stdout) {
   return m ? m[1].toLowerCase() : null;
 }
 
-function runPreflight(skill, sandbox, env) {
-  const preflight = path.join(REPO_ROOT, 'skills', skill, 'preflight.js');
+function runPreflight(skill, sandbox, env, args = [], repoRoot = REPO_ROOT) {
+  const preflight = path.join(repoRoot, 'skills', skill, 'preflight.js');
   if (!fs.existsSync(preflight)) {
     return { missing: true, preflightPath: preflight };
   }
-  const r = spawnSync('node', [preflight], {
+  const r = spawnSync('node', [preflight, ...args], {
     cwd: sandbox,
     env: { ...process.env, ...env, ENVOY_REPO_ROOT: REPO_ROOT },
     encoding: 'utf8',
@@ -111,7 +137,7 @@ function runScenario({ skill, scenario, repoRoot }) {
   const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), `eval-${skill}-`));
   try {
     applySetup(sandbox, scenario.setup);
-    const r = runPreflight(skill, sandbox, scenario.env || {});
+    const r = runPreflight(skill, sandbox, scenario.env || {}, scenario.args || []);
     if (r.missing) {
       return {
         status: 'pending',
@@ -159,12 +185,19 @@ function printResults(skill, results) {
   return { pass, fail, pend };
 }
 
+// Every folder under tests/evals/ that holds a scenarios.json.
+function defaultSkills() {
+  return fs.readdirSync(__dirname)
+    .filter((d) => fs.existsSync(path.join(__dirname, d, 'scenarios.json')))
+    .sort();
+}
+
 function main(argv) {
   const args = argv.slice(2);
   const skillFlagIdx = args.indexOf('--skill');
   const skills = skillFlagIdx >= 0
     ? [args[skillFlagIdx + 1]]
-    : ['review', 'pickup', 'finalize', 'fix-ci', 'coderabbit-pr-review', 'wiki-sync'];
+    : defaultSkills();
 
   let totalFail = 0;
   for (const skill of skills) {
@@ -181,6 +214,7 @@ function main(argv) {
 }
 
 module.exports = {
+  defaultSkills,
   loadScenarios,
   applySetup,
   parseStatus,

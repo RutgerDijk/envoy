@@ -1,0 +1,38 @@
+{
+  "skill": "doctor",
+  "scenarios": [
+    {
+      "name": "not inside a git repo → fatal",
+      "setup": { "files": {} },
+      "env": {},
+      "expected": {
+        "status": "fatal",
+        "stdout_matches": "Not inside a git repo"
+      }
+    },
+    {
+      "name": "clean repo without Envoy ignore entries → ok; reports the missing .gitignore entries",
+      "setup": { "git": true, "files": { "README.md": "x\n" } },
+      "env": {},
+      "expected": {
+        "status": "ok",
+        "stdout_matches": "Tracked Envoy runtime-state files: 0[\\s\\S]*Missing \\.gitignore entries"
+      }
+    },
+    {
+      "name": "tracked task file → ok; listed with its issue state",
+      "setup": {
+        "git": true,
+        "files": {
+          ".envoy-tasks/7.json": "{}",
+          "issue-state.json": "{\"7\":\"CLOSED\"}"
+        }
+      },
+      "env": { "ENVOY_GH_ISSUE_STATE_FILE": "issue-state.json" },
+      "expected": {
+        "status": "ok",
+        "stdout_matches": "\\.envoy-tasks/7\\.json \\(issue #7: CLOSED\\)"
+      }
+    }
+  ]
+}

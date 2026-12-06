@@ -41,6 +41,35 @@ test('README hook table lists output-compress as a PostToolUse hook', () => {
   assert.ok(/^\| `output-compress` \| PostToolUse \|/m.test(read('README.md')));
 });
 
+test('README hook table lists git-guard as a PreToolUse hook (#101)', () => {
+  assert.ok(/^\| `git-guard` \| PreToolUse \|/m.test(read('README.md')));
+});
+
+test('README hook table lists stop-verify as a Stop hook (#101)', () => {
+  assert.ok(/^\| `stop-verify` \| Stop \|/m.test(read('README.md')));
+});
+
+test('README names no removed cost-tracker hook (#101)', () => {
+  assert.ok(!/cost-tracker/.test(read('README.md')));
+});
+
+test('README minimal-profile row names every hook HOOK_PROFILES runs under minimal (#101)', () => {
+  const { HOOK_PROFILES } = require(path.join(ROOT, 'hooks', 'hook-runner.js'));
+  const row = read('README.md').split('\n').find((l) => l.startsWith('| `minimal` |'));
+  assert.ok(row, 'expected a minimal row in the README profile table');
+  const missing = Object.keys(HOOK_PROFILES).filter((h) => HOOK_PROFILES[h].includes('minimal') && !row.includes(h));
+  assert.deepStrictEqual(missing, []);
+});
+
+test('pickup verify.md names item 8 as tdd.md does and bounds affected fix rounds (#101)', () => {
+  const raw = read('skills/pickup/steps/verify.md');
+  const v = raw.replace(/\s+/g, ' ');
+  assert.ok(!/\(Update session state\)/.test(v), 'stale item 8 name');
+  assert.ok(/before item 8 \(mark the task done in session state\)/.test(v));
+  const fatal = raw.split('| `## STATUS: fatal` |')[1].split('\n')[0];
+  assert.ok(/item 5/.test(fatal) && /three/.test(fatal), 'fatal row must count toward the item 5 limit of three rounds');
+});
+
 test('Context-Efficiency overview has a Used By column', () => {
   assert.ok(/^\| Library \| Purpose \| Used By \|/m.test(read(CE)));
 });
@@ -255,8 +284,8 @@ test('CLAUDE.md names the review-findings, pr-evidence, out-of-scope and dev-ser
   }
 });
 
-test('plugin.json is version 4.7.0', () => {
-  assert.strictEqual(JSON.parse(read('.claude-plugin/plugin.json')).version, '4.7.0');
+test('plugin.json is version 4.8.0', () => {
+  assert.strictEqual(JSON.parse(read('.claude-plugin/plugin.json')).version, '4.8.0');
 });
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

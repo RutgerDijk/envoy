@@ -11,7 +11,7 @@ Envoy is a Claude Code plugin providing professional development workflows. It i
 - `agents/` — Specialized agent definitions for code review, testing, security
 - `hooks/` — Session lifecycle hooks and automation (see Hooks section)
 - `lib/` — Shared Node.js utilities (stack-loader.js, test-commands.js, ledger.js, etc.) — changes here affect ALL skills and hooks
-- `contexts/` — Phase-specific context fragments (review.md, implement.md, research.md)
+- `contexts/` — Context fragments: phase context (review, implement, research) and the discipline rules injected into subagent prompts
 - `adapters/copilot/` — GitHub Copilot integration (prompts, instructions, agents)
 - `templates/` — Example artifacts (plan docs, spec docs, issue templates)
 - `memory/` — Team learnings (graduated patterns, CodeRabbit aggregation, corrections) — committed to repo
@@ -21,10 +21,12 @@ Envoy is a Claude Code plugin providing professional development workflows. It i
 
 ### Skills
 - Each skill lives in `skills/<skill-name>/SKILL.md`
-- Rigid skills follow a contract-backed pattern (see `## Rigid Skills` below). Flexible skills (planning, etc.) use the simpler legacy frontmatter — `name`, `description`, and nothing else required.
-- Rigid skills: `review`, `pickup`, `finalize`, `cleanup`, `fix-ci`, `coderabbit-pr-review`, `wiki-sync`, `verification`, `test-driven-development`, `systematic-debugging`, `receiving-code-review`, `brainstorm`. Follow exactly, no adaptation.
+- Contract-backed rigid skills follow the pattern in **Rigid skills (contract-backed)** below. Flexible skills (planning, etc.) use the simpler legacy frontmatter — `name`, `description`, and nothing else required.
+- Rigid skills, contract-backed (`preflight.js` + `contract.json`): `review`, `pickup`, `finalize`, `cleanup`, `fix-ci`, `coderabbit-pr-review`, `wiki-sync`, `brainstorm`, `doctor`.
+- Rigid skills, prose-only (rigid frontmatter, no preflight or contract): `verification`, `test-driven-development`, `systematic-debugging`, `receiving-code-review`.
+- Rigid skills are followed exactly, no adaptation.
 - Flexible skills: `using-envoy`, `envoy-authoring`, `requesting-code-review`, etc. Adapt principles to context.
-- Include "Announce at start" directive and "Integration with Envoy" section.
+- Include an "Announce at start" directive.
 
 ### Rigid skills (contract-backed)
 
@@ -58,7 +60,7 @@ the skill. `ENVOY_HOOK_PROFILE=strict` promotes `degraded` → `fatal`.
 Skills that take arguments forward them as
 `!`node ${CLAUDE_SKILL_DIR}/preflight.js "$ARGUMENTS"`` — quoted, since an
 unquoted `#123` is a shell comment — and preflight splits the string into
-tokens (#89).
+tokens.
 
 **Deferred-pending-upstream:** `disable-model-invocation` is intentionally
 NOT set on any skill; Claude Code plugin support is tracked in
@@ -73,8 +75,9 @@ anthropics/claude-code#22345.
 
   filtered: dotnet test --filter "FullyQualifiedName~{{test}}"
   full: dotnet test
+  affected: scripts/test-affected.sh
   ```
-  `filtered:` runs one named test and must contain the literal `{{test}}` placeholder; `full:` runs the whole suite. A project's root `CLAUDE.md` may declare the same section to override the stack default. A valid override replaces all detected stack defaults at once — it is not merged per line. Templates containing shell metacharacters (`;`, `&&`, `||`, `|`, `$(`, backticks, newline) outside the placeholder are rejected and reported as warnings — never executed. One unsafe line (`filtered:` or `full:`) drops both lines; an unsafe override falls back to the stack-profile commands.
+  `filtered:` runs one named test and must contain the literal `{{test}}` placeholder; `full:` runs the whole suite; `affected:` takes no placeholder and gets each changed path appended as its own quoted argument (`buildAffectedCommand`). A project's root `CLAUDE.md` may declare the same section to override the stack default. A valid override with `filtered:` or `full:` replaces all detected stack defaults at once — it is not merged per line. A CLAUDE.md `affected:` line on its own keeps the stack `filtered:`/`full:` and replaces only the stack `affected:`. Templates containing shell metacharacters (`;`, `&&`, `||`, `|`, `$(`, backticks, newline) outside the placeholder are rejected and reported as warnings — never executed. One unsafe line drops all lines of that source; an unsafe override falls back to the stack-profile commands.
 - Detection patterns are defined in `lib/stack-loader.js` STACK_RULES array
 - Use selective loading: `loadStackSection()` for specific sections, `detectStacksFromDiff()` for changed-file stacks
 
@@ -91,7 +94,8 @@ anthropics/claude-code#22345.
 - Registration in `hooks/hooks.json` with `_profiles` annotation
 - Three profiles: `minimal`, `standard` (default), `strict`
 - Control via `ENVOY_HOOK_PROFILE` and `ENVOY_DISABLED_HOOKS` env vars
-- Async hooks (cost-tracker, learning-extractor, coderabbit-aggregator) never block or pollute context
+- Async hooks (learning-extractor, coderabbit-aggregator, cost-summary-export) never block or pollute context
+- `stop-verify` (Stop) runs the `affected:` command on files edited since the last pass. Default profile: logs would-block records to `.envoy/observe-log.jsonl` and exits 0; `strict`: exits 2. See docs/wiki/Hooks.md
 
 ### Graduated Learning
 - Patterns graduate through levels: detected (1-2x) → confirmed (3-4x) → automated (5+x) → archived
@@ -128,7 +132,7 @@ handoffs at fatal tier.
 
 ### Loop discipline (CLI)
 
-`lib/loop-safeguards.js` is a Node CLI — no more prose protocol:
+`lib/loop-safeguards.js` is a Node CLI:
 
 ```
 node lib/loop-safeguards.js confirm <name>
@@ -156,8 +160,10 @@ completion. The module still exports `COMPLETION_SIGNAL`,
 Rigid-skill behaviour is validated by a scenario harness:
 
 - `tests/evals/<skill>/scenarios.json` — at least 3 scenarios per
-  skill, listing `setup.files`, `env`, and `expected` (status / regex /
-  artifacts_created / artifacts_missing)
+  skill, listing `setup.files`, `env`, optional `args` (passed to
+  preflight) and `setup.git` / `setup.changes` (base commit, then a
+  second commit), and `expected` (status / regex / artifacts_created /
+  artifacts_missing)
 - `tests/evals/run-evals.js` — sandboxed harness; run
   `node tests/evals/run-evals.js [--skill <name>]`
 
@@ -174,14 +180,13 @@ into real pass/fail once the script exists.
 - `lib/compliance.js` — Renders the per-PR Envoy trail (rigid steps run/skipped, gate overrides, sanctioned hotfix skips); finalize and hotfix append it to the PR body via `--pr-body`
 - `lib/cost-reporter.js` — Token usage analytics from Claude Code session JSONL logs; per-model/branch/session breakdown
 
-Preflight scripts own the plumbing — rigid SKILL.md files do NOT tell
-Claude to `require('../../lib/relevance-scorer.js')` any more. They
-describe what Claude does; preflight supplies the inputs.
+Preflight scripts own the plumbing: rigid SKILL.md files describe what
+Claude does, and preflight supplies the inputs (rigid SKILL.md files do
+not `require()` lib modules).
 
 ### Context Fragments
-- Phase-specific context in `contexts/` (review.md, implement.md, research.md)
-- Loaded dynamically based on current phase instead of loading everything
-- Keep fragments minimal (~15-20 lines)
+- `contexts/` holds phase context and the discipline rules that rigid skills inject verbatim into subagent prompts
+- Skills load the fragment for the current phase instead of loading everything
 
 ## Development
 
@@ -193,7 +198,7 @@ describe what Claude does; preflight supplies the inputs.
 
 ### Adding a New Stack Profile
 1. Create `stacks/<stack-name>.md` with required sections
-2. Add a detection rule to `lib/stack-loader.js`'s `STACK_RULES` array — this is the single source of truth; `stacks/detect-stacks.sh` and `hooks/session-start.sh` both delegate to it (#78), so no other file needs a matching edit
+2. Add a detection rule to `lib/stack-loader.js`'s `STACK_RULES` array — this is the single source of truth; `stacks/detect-stacks.sh` and `hooks/session-start.sh` both delegate to it, so no other file needs a matching edit
 3. Update `adapters/copilot/` if needed (instructions template)
 
 ### Adding a New Hook

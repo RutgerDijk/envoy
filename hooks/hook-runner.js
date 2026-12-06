@@ -8,7 +8,7 @@
  * Usage: node hook-runner.js <hook-name> [stdin-data]
  *
  * Hook profiles:
- *   minimal  — config-protection only
+ *   minimal  — session start, config protection and the edit/bash/issue guards
  *   standard — all hooks (default)
  *   strict   — all hooks + additional verification gates
  */
@@ -31,6 +31,7 @@ const HOOK_PROFILES = {
   'pre-compact':            ['minimal', 'standard', 'strict'],
   'post-edit-accumulator':  ['standard', 'strict'],
   'stop-batch-lint':        ['standard', 'strict'],
+  'stop-verify':            ['standard', 'strict'],
   'learning-extractor':     ['standard', 'strict'],
   'post-pr-poll':           ['standard', 'strict'],
   'coderabbit-aggregator':  ['standard', 'strict'],
