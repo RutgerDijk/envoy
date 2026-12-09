@@ -263,6 +263,21 @@ else
     STACK_INFO="No specific stacks detected. Load stack profiles as needed from \`stacks/\`."
 fi
 
+# Say when the project resolves a test command but no affected: line:
+# stop-verify and pickup's --verify-affected then run nothing, silently.
+# lib/test-commands.js owns the parsing; fail-soft (no note on any error).
+AFFECTED_NOTE=$(node -e '
+  try {
+    const note = require(process.argv[1]).affectedInactiveNote(process.cwd());
+    if (note) process.stdout.write(note);
+  } catch (_err) {}
+' "$PLUGIN_DIR/lib/test-commands.js" 2>/dev/null)
+if [ -n "$AFFECTED_NOTE" ]; then
+    STACK_INFO="$STACK_INFO
+
+$AFFECTED_NOTE"
+fi
+
 # Build the output message
 OUTPUT_CONTENT="Envoy skills (check before responding, invoke via Skill tool; using-envoy has full guidance):
 
