@@ -26,7 +26,7 @@ const { validate, validateFile } = require(path.join(REPO_ROOT, 'lib', 'validate
 const { extractEmbeddedBlock, ensureTasksDirIgnored } = require(path.join(REPO_ROOT, 'lib', 'tasks-embed'));
 const { writeActiveSkill } = require(path.join(REPO_ROOT, 'lib', 'active-skill'));
 const { appendEvent } = require(path.join(REPO_ROOT, 'lib', 'ledger'));
-const { resolveTestCommands, buildAffectedCommand } = require(path.join(REPO_ROOT, 'lib', 'test-commands'));
+const { resolveTestCommands, buildAffectedCommand, affectedInactiveNote } = require(path.join(REPO_ROOT, 'lib', 'test-commands'));
 const { runAffectedCommand, tailLines } = require(path.join(REPO_ROOT, 'lib', 'affected-runner'));
 const { load: loadSession, save: saveSession, reconcileTasks, describeReconcile } = require(path.join(REPO_ROOT, 'lib', 'session-state'));
 const { detectStacksCached } = require(path.join(REPO_ROOT, 'lib', 'stack-loader'));
@@ -701,6 +701,10 @@ function main() {
     say('Do NOT default to a full-suite command. Instruct the implementer agent to determine and report the narrowest test command itself.');
   }
   if (testCommands.affected) say(`Affected: ${testCommands.affected} — Step 13 runs it per task via --verify-affected (see steps/verify.md).`);
+  else {
+    const inactive = affectedInactiveNote(CWD);
+    if (inactive) say(inactive);
+  }
   say('');
   // Stack filter for the patterns — best-effort: a detection error means
   // "no filter" (all confirmed patterns), never a failed preflight.

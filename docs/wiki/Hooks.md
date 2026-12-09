@@ -87,6 +87,7 @@ With hooks:
 
 `stop-verify` runs the project's `affected:` test command (from the `## Test Command` section) on the files edited since the last passing check. It is observe-only by default; see the table above.
 
+- **No `affected:` line, no check:** no stack profile ships one, so each project adds its own. A timeout counts as a failure, so keep the command well inside 60 s (for example, run only each edited file's own test file). When a project resolves `full:` or `filtered:` but no `affected:`, session start, pickup's briefing and `/envoy:doctor` each print "Envoy affected check inactive".
 - **Trust boundary:** an `affected:` line in a project's CLAUDE.md now runs automatically on Stop after edits. Treat it like any other script the repo runs.
 - **It runs synchronously.** Claude's reply waits for the check, up to the timeout (default 60 s), on every Stop that has pending edits, in observe mode too. A slow `affected:` command delays every reply; keep it fast or lower `ENVOY_STOP_VERIFY_TIMEOUT_MS`.
 - **A crashed run's pending copy is recovered:** a `pending.<pid>.txt` left by a dead process, or older than 5 minutes (pid reused), is merged back on the next Stop.
