@@ -18,6 +18,7 @@ const {
     validateCommandTemplate,
     buildAffectedCommand,
     PLACEHOLDER,
+    affectedInactiveNote,
 } = require('../../lib/test-commands.js');
 
 let passed = 0;
@@ -692,6 +693,35 @@ test('resolved entries expose a buildAffectedCommand(files) helper', () => {
         resolved.commands[0].buildAffectedCommand(['lib/a.js']),
         "scripts/test-affected.sh 'lib/a.js'"
     );
+    fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(stacks, { recursive: true, force: true });
+});
+
+test('affectedInactiveNote names the gap when a test command exists but no affected: line', () => {
+    const project = mkTmp();
+    const stacks = mkStacksDir({});
+    writeClaudeMd(project, 'full: npm test\n');
+    const note = affectedInactiveNote(project, { stacksDir: stacks });
+    assert.ok(note && /affected check inactive/.test(note), String(note));
+    assert.ok(/stop-verify/.test(note) && /--verify-affected/.test(note) && /## Test Command/.test(note), note);
+    assert.ok(!/\n/.test(note), 'one line');
+    fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(stacks, { recursive: true, force: true });
+});
+
+test('affectedInactiveNote is null when an affected: command resolves', () => {
+    const project = mkTmp();
+    const stacks = mkStacksDir({});
+    writeClaudeMd(project, 'full: npm test\naffected: scripts/test-affected.sh\n');
+    assert.strictEqual(affectedInactiveNote(project, { stacksDir: stacks }), null);
+    fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(stacks, { recursive: true, force: true });
+});
+
+test('affectedInactiveNote is null when no test command resolves at all', () => {
+    const project = mkTmp();
+    const stacks = mkStacksDir({});
+    assert.strictEqual(affectedInactiveNote(project, { stacksDir: stacks }), null);
     fs.rmSync(project, { recursive: true, force: true });
     fs.rmSync(stacks, { recursive: true, force: true });
 });

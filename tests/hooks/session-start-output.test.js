@@ -254,5 +254,37 @@ test('load hint resolves session-state from the plugin root, not ./lib', () => {
     'hint must name the plugin lib path');
 });
 
+function contextWith(files) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'session-start-aff-'));
+  try {
+    for (const [rel, body] of Object.entries(files)) fs.writeFileSync(path.join(cwd, rel), body);
+    const out = execFileSync('bash', [HOOK], {
+      cwd,
+      encoding: 'utf8',
+      timeout: 30000,
+      input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'test', cwd }),
+      env: hermeticEnv({ CLAUDE_PLUGIN_ROOT: REPO_ROOT })
+    });
+    return JSON.parse(out).hookSpecificOutput.additionalContext;
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+test('context says the affected check is inactive when CLAUDE.md has a test command but no affected: line', () => {
+  const ctx = contextWith({ 'CLAUDE.md': '# P\n\n## Test Command\n\nfull: npm test\n' });
+  assert.ok(/affected check inactive/.test(ctx), ctx);
+});
+
+test('context stays silent about the affected check when an affected: line exists', () => {
+  const ctx = contextWith({ 'CLAUDE.md': '# P\n\n## Test Command\n\nfull: npm test\naffected: scripts/test-affected.sh\n' });
+  assert.ok(!/affected check inactive/.test(ctx), ctx);
+});
+
+test('context stays silent about the affected check when no test command resolves', () => {
+  const ctx = contextWith({});
+  assert.ok(!/affected check inactive/.test(ctx), ctx);
+});
+
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed > 0 ? 1 : 0);
