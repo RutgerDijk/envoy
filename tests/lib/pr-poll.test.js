@@ -466,6 +466,62 @@ test('past the end of the table the last delay repeats', async () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────
+section('copilot target');
+
+function cpSnap({ requested = false, reviewedHead = false, unavailable = false, unresolved = 0 } = {}) {
+  return {
+    pr: 7,
+    ci: { state: 'PENDING', checks: [] },
+    coderabbit: { checkState: null, unresolvedThreads: 0, rateLimit: { rateLimited: false, resetsAt: null } },
+    copilot: { requested, reviewedHead, unavailable, unresolvedThreads: unresolved },
+  };
+}
+
+test('copilot is a target, with the same backoff as coderabbit', () => {
+  assert.deepStrictEqual(BACKOFF.copilot, BACKOFF.coderabbit);
+  assert.strictEqual(parseArgs(['7', '--target', 'copilot']).target, 'copilot');
+});
+
+test('a pending Copilot request waits until Copilot reviews the head, then settles clean', async () => {
+  const h = harness([cpSnap({ requested: true }), cpSnap({ reviewedHead: true })]);
+  const code = await poll({ pr: 7, target: 'copilot', ...h.deps });
+  assert.strictEqual(code, EXIT.SETTLED);
+  assert.ok(/settled: clean/.test(h.lines[h.lines.length - 1]), h.lines.join('\n'));
+  assert.strictEqual(h.probes, 2);
+});
+
+test('Copilot threads on the reviewed head settle as unresolved=N', async () => {
+  const h = harness([cpSnap({ reviewedHead: true, unresolved: 3 })]);
+  assert.strictEqual(await poll({ pr: 7, target: 'copilot', ...h.deps }), EXIT.SETTLED);
+  assert.ok(/settled: unresolved=3$/.test(h.lines[0]), h.lines[0]);
+});
+
+test('old Copilot threads do not end the wait while a new review is still requested', async () => {
+  const h = harness([cpSnap({ requested: true, unresolved: 2 }), cpSnap({ reviewedHead: true, unresolved: 1 })]);
+  await poll({ pr: 7, target: 'copilot', ...h.deps });
+  assert.strictEqual(h.probes, 2);
+  assert.ok(/settled: unresolved=1$/.test(h.lines[1]), h.lines.join('\n'));
+});
+
+test('"Copilot was unable to review" settles as ended, never as clean', async () => {
+  const h = harness([cpSnap({ reviewedHead: true, unavailable: true })]);
+  assert.strictEqual(await poll({ pr: 7, target: 'copilot', ...h.deps }), EXIT.SETTLED);
+  assert.ok(/settled: ended/.test(h.lines[0]) && !/clean/.test(h.lines[0]), h.lines[0]);
+});
+
+test('no Copilot request and no review on the head settles at once as not requested', async () => {
+  const h = harness([cpSnap()]);
+  assert.strictEqual(await poll({ pr: 7, target: 'copilot', ...h.deps }), EXIT.SETTLED);
+  assert.ok(/settled: not requested/.test(h.lines[0]), h.lines[0]);
+  assert.strictEqual(h.probes, 1, 'must not wait out the deadline');
+});
+
+test('a snapshot without a copilot block is unavailable, not clean', async () => {
+  const h = harness([crSnap({ checkState: 'SUCCESS' })]);
+  assert.strictEqual(await poll({ pr: 7, target: 'copilot', ...h.deps }), EXIT.UNAVAILABLE);
+});
+
+// ─────────────────────────────────────────────────────────────────────
 section('CLI argument parsing');
 
 test('parseArgs reads <pr> --target --deadline --retrigger-count', () => {
