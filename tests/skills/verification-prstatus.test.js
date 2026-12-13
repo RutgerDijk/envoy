@@ -104,5 +104,15 @@ test('no stale "new comments since last push" evidence phrasing remains', () => 
   );
 });
 
+section('verification counts Copilot threads');
+
+test('Copilot check reads .copilot.unresolvedThreads', () => {
+  assert.ok(/\.copilot\.unresolvedThreads/.test(md), 'must read .copilot.unresolvedThreads');
+});
+
+test('evidence block prints the Copilot thread count', () => {
+  assert.ok(/Unresolved Copilot threads: 0/.test(md), 'example evidence shows "Unresolved Copilot threads: 0"');
+});
+
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed > 0 ? 1 : 0);

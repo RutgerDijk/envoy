@@ -95,5 +95,16 @@ test('no $OWNER/$REPO-interpolated repository() query remains anywhere', () => {
   );
 });
 
+test('Step 1 fetches Copilot comments too, paginated', () => {
+  const step1 = md.split('### Step 1')[1].split('### Step 2')[0];
+  assert.ok(/\.user\.login == "Copilot"/.test(step1), 'Step 1 filter keeps Copilot review comments (REST login "Copilot")');
+  assert.ok(/--paginate/.test(step1), 'Step 1 paginates past 30 comments');
+});
+
+test('trigger list names Copilot comments', () => {
+  const fm = md.match(/^---([\s\S]*?)---/)[1];
+  assert.ok(/Copilot/.test(fm), 'when_to_use names Copilot comments');
+});
+
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed > 0 ? 1 : 0);

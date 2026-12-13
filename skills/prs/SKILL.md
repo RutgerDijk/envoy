@@ -40,21 +40,28 @@ SNAP=$(node lib/pr-status.js "$PR" 2>/dev/null)
 Read from the snapshot (see `lib/pr-status.js`): `.ci.state`,
 `.coderabbit.checkState`, `.coderabbit.unresolvedThreads`,
 `.coderabbit.rateLimit.rateLimited`, `.coderabbit.rateLimit.resetsAt`,
-`.idle.idleMinutes`.
+`.copilot.requested`, `.copilot.reviewedHead`, `.copilot.unavailable`,
+`.copilot.unresolvedThreads`, `.idle.idleMinutes`.
 
 ### Step 3: Render the table
 
-| PR | CI | CodeRabbit | Unresolved | Idle | Next action |
-|----|----|-----------|-----------|------|-------------|
-| #NN | pass/fail | ok / rate-limited (resets HH:MM) | N threads | Nm | *suggested* |
+| PR | CI | CodeRabbit | Copilot | Unresolved | Idle | Next action |
+|----|----|-----------|---------|-----------|------|-------------|
+| #NN | pass/fail | ok / rate-limited (resets HH:MM) | requested / reviewed / unavailable / — | N threads | Nm | *suggested* |
 
 - **CodeRabbit** column shows `rate-limited (resets …)` when
   `rateLimit.rateLimited` is true, otherwise the check state.
+- **Copilot** column shows `requested` when `copilot.requested` is true,
+  `unavailable` when `copilot.unavailable` is true (Copilot could not review,
+  for example on quota), `reviewed` when `copilot.reviewedHead` is true, and
+  `—` when Copilot was not requested.
+- **Unresolved** is `.coderabbit.unresolvedThreads + .copilot.unresolvedThreads`.
 - **Next action** mirrors `envoy:babysit`'s decision table but is only
   **suggested here** — never executed:
   - rate-limited + cooldown passed → "re-trigger CodeRabbit"
   - CI failing → "fix-ci"
-  - unresolved threads > 0 → "coderabbit-pr-review"
+  - unresolved threads > 0 (CodeRabbit or Copilot) → "coderabbit-pr-review"
+  - `copilot.requested` is true → "waiting on Copilot"
   - all green → "ready to merge"
 
 Print the table and stop. Do not take any action.

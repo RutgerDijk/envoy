@@ -16,8 +16,8 @@ Envoy includes 24 skills organized by purpose.
 
 | Skill | Trigger |
 |-------|---------|
-| `envoy:babysit` | Move open PRs forward in one pass — re-trigger a rate-limited CodeRabbit, fix CI, resolve threads (composes with `/loop`) |
-| `envoy:prs` | Read-only status across open PRs — CI, CodeRabbit, unresolved threads, idle |
+| `envoy:babysit` | Move open PRs forward in one pass — re-trigger a rate-limited CodeRabbit, fix CI, resolve CodeRabbit and Copilot threads (composes with `/loop`) |
+| `envoy:prs` | Read-only status across open PRs — CI, CodeRabbit, Copilot, unresolved threads, idle |
 | `envoy:hotfix` | Urgent single-defect fix on a fast path — worktree + failing test + verification, no brainstorm |
 | `envoy:start` | Session dashboard of everything open — brainstorms, worktrees, PRs, issues — to resume or start the next item by name |
 | `envoy:doctor` | Repo hygiene: reports Envoy runtime state (`.envoy-tasks/*.json`, `.envoy/**`) tracked in git and missing `.gitignore` entries; `--fix` stages the untrack |
@@ -26,7 +26,7 @@ Envoy includes 24 skills organized by purpose.
 
 | Skill | Trigger |
 |-------|---------|
-| `envoy:coderabbit-pr-review` | PR has GitHub CodeRabbit comments to address |
+| `envoy:coderabbit-pr-review` | PR has CodeRabbit or Copilot review comments to address |
 | `envoy:visual-review` | UI changes need visual verification. Gets the URL from `node lib/dev-server.js url` (asks when it prints nothing), captures each page at 375 and 1280 px with an overflow check and a Tab focus check, and a fresh sonnet judge answers ship, fix or recapture, with one retry |
 | `envoy:verification` | Before committing or claiming a task is complete |
 | `envoy:requesting-code-review` | Completing tasks or before merging |

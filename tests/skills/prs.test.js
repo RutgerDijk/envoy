@@ -72,5 +72,21 @@ test('renders a status table with the key columns', () => {
   assert.ok(/next action|suggested/i.test(skill), 'shows a suggested next action');
 });
 
+test('reads the Copilot block from the snapshot', () => {
+  assert.ok(/\.copilot\.unresolvedThreads/.test(skill), 'reads .copilot.unresolvedThreads');
+  assert.ok(/\.copilot\.requested/.test(skill), 'reads .copilot.requested');
+  assert.ok(/\.copilot\.unavailable/.test(skill), 'reads .copilot.unavailable');
+});
+
+test('table has a Copilot column', () => {
+  assert.ok(/\|\s*PR\s*\|[^\n]*\|\s*Copilot\s*\|/.test(skill), 'header row names a Copilot column');
+});
+
+test('Unresolved column and next action count CodeRabbit and Copilot threads', () => {
+  assert.ok(/coderabbit\.unresolvedThreads\s*\+\s*\.?copilot\.unresolvedThreads/.test(skill),
+    'Unresolved = coderabbit.unresolvedThreads + copilot.unresolvedThreads');
+  assert.ok(/waiting on Copilot/i.test(skill), 'suggests "waiting on Copilot" while a request is open');
+});
+
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed > 0 ? 1 : 0);

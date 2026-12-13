@@ -3,6 +3,7 @@ name: coderabbit-pr-review
 description: CodeRabbit PR reviewer expert. ALWAYS invoke when a PR has CodeRabbit comments to address or when the /envoy:coderabbit-pr-review command fires. Fixes every finding, replies and resolves each thread. Do not ignore or cherry-pick findings.
 when_to_use:
   - When coderabbitai has posted comments on the current PR
+  - When Copilot has posted review comments on the current PR
   - When the user types /envoy:coderabbit-pr-review
   - As part of /envoy:finalize Steps 3–7
 allowed-tools:
@@ -39,12 +40,16 @@ Parse GitHub CodeRabbit PR comments, apply fixes, reply with commit hash, and re
 ### Step 1: Fetch PR Comments
 
 ```bash
-# Get all review comments on the PR
+# Get all bot review comments on the PR (CodeRabbit, Copilot, github-actions)
 OWNER=$(gh repo view --json owner -q .owner.login) && REPO=$(gh repo view --json name -q .name) || exit 1
 
-gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments \
-  --jq '.[] | select(.user.login == "coderabbitai" or .user.login == "github-actions[bot]") | .line //= .original_line | {id, path, line, body, created_at, in_reply_to_id}'
+gh api repos/$OWNER/$REPO/pulls/<pr-number>/comments --paginate \
+  --jq '.[] | select(.user.login == "coderabbitai" or .user.login == "Copilot" or .user.login == "github-actions[bot]") | .line //= .original_line | {id, path, line, body, created_at, in_reply_to_id}'
 ```
+
+Copilot review comments have the REST login `Copilot`. They have no CodeRabbit
+severity markers, so the parser in Step 2 sends them to the LLM fallback; fix
+them the same way as CodeRabbit findings.
 
 ### Step 2: Parse Each Comment (Regex-First)
 
