@@ -37,6 +37,7 @@ const {
   planFix,
 } = require(path.join(REPO_ROOT, 'lib', 'repo-hygiene'));
 const { appendEvent } = require(path.join(REPO_ROOT, 'lib', 'ledger'));
+const { affectedInactiveNote } = require(path.join(REPO_ROOT, 'lib', 'test-commands'));
 
 function say(line) { process.stdout.write(`${line}\n`); }
 function banner(tier) { say(`## STATUS: ${tier}`); }
@@ -135,6 +136,12 @@ function main() {
   } else {
     say('');
     say('.gitignore already has the required Envoy runtime-state entries.');
+  }
+
+  const inactive = affectedInactiveNote(CWD);
+  if (inactive) {
+    say('');
+    say(`WARNING: ${inactive}`);
   }
 
   say('');

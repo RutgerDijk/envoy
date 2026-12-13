@@ -314,6 +314,19 @@ test('briefing prints the affected command even when only affected: is declared'
   assert.ok(/Affected: scripts\/test-affected\.sh/.test(r.out), r.out);
 });
 
+test('briefing says the affected check is inactive when no affected: command resolves', () => {
+  const dir = makeTmpDir();
+  fs.mkdirSync(path.join(dir, '.envoy-tasks'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.envoy-tasks', '41.json'), JSON.stringify({
+    $schemaVersion: '1', issueNumber: 41, strategy: 'batch',
+    tasks: [{ id: 'task-1', title: 'Add feature', files: ['src/foo.ts'], acceptance: ['works'] }],
+  }));
+  write(dir, 'CLAUDE.md', '# P\n\n## Test Command\n\nfull: npm test\n');
+  const r = run(dir, [], { ENVOY_ISSUE_NUMBER: '41' });
+  assert.strictEqual(r.status, 'ok', r.out);
+  assert.ok(/affected check inactive/.test(r.out), r.out);
+});
+
 for (const d of tmpRoots) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

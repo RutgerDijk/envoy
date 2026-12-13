@@ -33,6 +33,24 @@
         "status": "ok",
         "stdout_matches": "\\.envoy-tasks/7\\.json \\(issue #7: CLOSED\\)"
       }
+    },
+    {
+      "name": "test command without affected: → ok; reports the affected check inactive",
+      "setup": { "git": true, "files": { "CLAUDE.md": "# P\n\n## Test Command\n\nfull: npm test\n" } },
+      "env": {},
+      "expected": {
+        "status": "ok",
+        "stdout_matches": "affected check inactive"
+      }
+    },
+    {
+      "name": "affected: declared → ok; no inactive note",
+      "setup": { "git": true, "files": { "CLAUDE.md": "# P\n\n## Test Command\n\nfull: npm test\naffected: scripts/t.sh\n" } },
+      "env": {},
+      "expected": {
+        "status": "ok",
+        "stdout_matches": "^(?![\\s\\S]*affected check inactive)[\\s\\S]*Next: read skills/doctor"
+      }
     }
   ]
 }

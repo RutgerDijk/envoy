@@ -95,7 +95,7 @@ anthropics/claude-code#22345.
 - Three profiles: `minimal`, `standard` (default), `strict`
 - Control via `ENVOY_HOOK_PROFILE` and `ENVOY_DISABLED_HOOKS` env vars
 - Async hooks (learning-extractor, coderabbit-aggregator, cost-summary-export) never block or pollute context
-- `stop-verify` (Stop) runs the `affected:` command on files edited since the last pass. Default profile: logs would-block records to `.envoy/observe-log.jsonl` and exits 0; `strict`: exits 2. See docs/wiki/Hooks.md
+- `stop-verify` (Stop) runs the `affected:` command on files edited since the last pass. Default profile: logs would-block records to `.envoy/observe-log.jsonl` and exits 0; `strict`: exits 2. With no `affected:` line it does nothing; session start, pickup and doctor then say "affected check inactive". See docs/wiki/Hooks.md
 
 ### Graduated Learning
 - Patterns graduate through levels: detected (1-2x) → confirmed (3-4x) → automated (5+x) → archived
