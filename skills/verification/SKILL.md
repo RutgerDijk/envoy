@@ -161,10 +161,11 @@ else
 fi
 ```
 
-### Unresolved CodeRabbit Threads Check
+### Unresolved Bot Threads Check
 
-After pushing fixes, verify no unresolved CodeRabbit threads remain. Read the
-CodeRabbit-only count from the same snapshot — `.coderabbit.unresolvedThreads`:
+After pushing fixes, verify no unresolved CodeRabbit or Copilot threads remain.
+Read the per-bot counts from the same snapshot — `.coderabbit.unresolvedThreads`
+and `.copilot.unresolvedThreads`:
 
 ```bash
 PR_NUMBER=<number>
@@ -175,12 +176,17 @@ SNAP=$($PR_STATUS "$PR_NUMBER" 2>/dev/null || true)
 
 # Check for an empty snapshot before jq so jq never runs on empty input.
 if [ -z "$SNAP" ]; then
-  echo "PR status unavailable — could not read CodeRabbit thread count."
+  echo "PR status unavailable — could not read bot thread counts."
 else
   CR_UNRESOLVED=$(echo "$SNAP" | jq -r '.coderabbit.unresolvedThreads // empty')
   echo "Unresolved CodeRabbit threads: $CR_UNRESOLVED"
+  CP_UNRESOLVED=$(echo "$SNAP" | jq -r '.copilot.unresolvedThreads // empty')
+  echo "Unresolved Copilot threads: $CP_UNRESOLVED"
 fi
 ```
+
+Both bot counts must be 0. A Copilot thread is a review finding like a
+CodeRabbit thread.
 
 ## Fix-and-Verify Cycle (Max 3, with Completion Signal)
 
@@ -286,6 +292,7 @@ $ curl -sf "$APP_URL"   # http://localhost:3000 from dev-server.js url
 ## PR Status
 Unresolved conversations: 0
 Unresolved CodeRabbit threads: 0
+Unresolved Copilot threads: 0
 
 ## Conclusion
 All verifications passed. Ready for human review.

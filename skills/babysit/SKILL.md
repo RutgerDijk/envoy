@@ -63,6 +63,9 @@ The snapshot shape (see `lib/pr-status.js`):
 .coderabbit.unresolvedThreads    # authoritative unresolved count (GraphQL)
 .coderabbit.rateLimit.rateLimited
 .coderabbit.rateLimit.resetsAt   # ISO cooldown end, or null
+.copilot.requested               # a Copilot review request is open
+.copilot.unavailable             # Copilot could not review the head commit (e.g. quota)
+.copilot.unresolvedThreads       # unresolved Copilot threads (GraphQL)
 .idle.idleMinutes
 ```
 
@@ -110,9 +113,10 @@ Then apply the first matching rule, then move to the next PR:
 |---------------------------|--------|
 | `shouldReTrigger` returns `action: "retrigger"` | Re-trigger: `gh pr comment "$PR" --body "@coderabbitai review"` |
 | `ci.state` is failing and `ci.fullSuiteOwed` is false (a marker-only red gate is NOT a failure; marker plus a real failure still goes to fix-ci) | Invoke `envoy:fix-ci` for this PR |
-| `coderabbit.unresolvedThreads > 0` | Invoke `envoy:coderabbit-pr-review` for this PR |
+| `coderabbit.unresolvedThreads > 0` or `copilot.unresolvedThreads > 0` | Invoke `envoy:coderabbit-pr-review` for this PR (it handles CodeRabbit and Copilot threads) |
+| `copilot.requested` is true | Report **waiting on Copilot**; babysit never re-requests Copilot (when `copilot.unavailable` is true, report that Copilot could not review and move on) |
 | `ci.fullSuiteOwed` (the CI gate failed with a `FULL SUITE NOT RUN` annotation and that marker is the only outstanding item — every row above has precedence; this is the LAST action before merge) | Run `node ${CLAUDE_SKILL_DIR}/../../lib/full-ci.js "$PR"` (label + rerun, not fix-ci) — exit 0 = rerun triggered; exit 1 = report only, do not loop (run in progress / no run / gh error: retry next pass); exit 2 = blocked after 3 cycles per head commit (applies only once the PR is otherwise ready; exit 3 takes precedence over exit 2), surface to the user (unblock: `node ${CLAUDE_SKILL_DIR}/../../lib/loop-safeguards.js cleanup full-ci-$PR`); exit 3 = `NOT READY: <reason>` — re-poll on the next pass, never a failure or escalation (when the reason is unresolved human review threads, babysit has no action for it: report the reason as information only). Never re-run it in a loop within the same pass |
-| all green, nothing outstanding, and `ci.fullSuiteOwed` is false | Report **ready to merge** (never while `fullSuiteOwed` is true) |
+| all green, nothing outstanding, `ci.fullSuiteOwed` is false and `copilot.requested` is false | Report **ready to merge** (never while `fullSuiteOwed` or `copilot.requested` is true) |
 
 Only re-trigger CodeRabbit when `shouldReTrigger` says so — never poke an active
 or already-complete review.
@@ -120,7 +124,7 @@ or already-complete review.
 ### Step 4: Report + suggest cadence
 
 Summarize the pass: per PR, the action taken (or "ready to merge" / "waiting on
-CodeRabbit"). Then suggest a re-run — e.g. "re-run in ~15m; the #NN cooldown ends
+CodeRabbit" / "waiting on Copilot"). Then suggest a re-run — e.g. "re-run in ~15m; the #NN cooldown ends
 at HH:MM" — and remind the caller they can automate it with `/loop 15m
 /envoy:babysit`.
 
@@ -137,4 +141,4 @@ never a failure or an escalation; the next pass simply re-polls.
   via `lib/coderabbit-retrigger.js`'s `loadRetriggerCount`/`saveRetriggerCount`, so
   the 2-retrigger cap holds across `/loop` iterations, not just within one pass
 - Invokes `envoy:fix-ci` for red CI
-- Invokes `envoy:coderabbit-pr-review` for unresolved review threads
+- Invokes `envoy:coderabbit-pr-review` for unresolved CodeRabbit and Copilot review threads
