@@ -284,8 +284,8 @@ test('CLAUDE.md names the review-findings, pr-evidence, out-of-scope and dev-ser
   }
 });
 
-test('plugin.json is version 4.8.1', () => {
-  assert.strictEqual(JSON.parse(read('.claude-plugin/plugin.json')).version, '4.8.1');
+test('plugin.json is version 4.8.2', () => {
+  assert.strictEqual(JSON.parse(read('.claude-plugin/plugin.json')).version, '4.8.2');
 });
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
