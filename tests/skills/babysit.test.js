@@ -66,5 +66,23 @@ test('decision table covers the four actions', () => {
   assert.ok(/coderabbit-pr-review/.test(skill), 'invokes coderabbit-pr-review on unresolved threads');
 });
 
+test('snapshot shape lists the Copilot block', () => {
+  assert.ok(/\.copilot\.requested/.test(skill), 'lists .copilot.requested');
+  assert.ok(/\.copilot\.unresolvedThreads/.test(skill), 'lists .copilot.unresolvedThreads');
+});
+
+test('unresolved Copilot threads route to coderabbit-pr-review', () => {
+  assert.ok(/\|\s*`coderabbit\.unresolvedThreads > 0` or `copilot\.unresolvedThreads > 0`\s*\|\s*Invoke `envoy:coderabbit-pr-review`/.test(skill),
+    'the thread row fires on CodeRabbit OR Copilot threads');
+});
+
+test('an open Copilot request blocks ready to merge', () => {
+  assert.ok(/`copilot\.requested` is true[^\n]*waiting on Copilot/i.test(skill),
+    'an open Copilot request reports "waiting on Copilot"');
+  assert.ok(/ready to merge[^\n]*never while[^\n]*copilot\.requested/i.test(skill) ||
+            /`copilot\.requested` is false[^\n]*ready to merge/i.test(skill),
+    'ready to merge requires no open Copilot request');
+});
+
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 process.exit(failed > 0 ? 1 : 0);
