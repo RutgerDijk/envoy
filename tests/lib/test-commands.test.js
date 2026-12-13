@@ -726,5 +726,28 @@ test('affectedInactiveNote is null when no test command resolves at all', () => 
     fs.rmSync(stacks, { recursive: true, force: true });
 });
 
+test('affectedInactiveNote stays short (<= 160 chars) so session start keeps its byte budget', () => {
+    const project = mkTmp();
+    const stacks = mkStacksDir({});
+    writeClaudeMd(project, 'full: npm test\n');
+    const note = affectedInactiveNote(project, { stacksDir: stacks });
+    assert.ok(note && note.length <= 160, `got ${note && note.length}: ${note}`);
+    fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(stacks, { recursive: true, force: true });
+});
+
+test('affectedInactiveNote names the rejected CLAUDE.md section, not a missing line, when an unsafe override drops affected:', () => {
+    const project = mkTmp();
+    const stacks = mkStacksDir({ 'testing-playwright': '## Test Command\n\nfull: npx playwright test\n' });
+    writeClaudeMd(project, 'full: npm test && echo x\naffected: scripts/t.sh\n');
+    fs.writeFileSync(path.join(project, 'package.json'), JSON.stringify({ devDependencies: { '@playwright/test': '1.0.0' } }));
+    const note = affectedInactiveNote(project, { stacksDir: stacks });
+    assert.ok(note && /affected check inactive/.test(note), String(note));
+    assert.ok(/rejected/.test(note) && /CLAUDE\.md/.test(note), note);
+    assert.ok(!/Add one/.test(note) && !/no `affected:` command/.test(note), `must not tell the user to add a line they have: ${note}`);
+    fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(stacks, { recursive: true, force: true });
+});
+
 process.stdout.write(`\n\x1b[1m${passed} passed, ${failed} failed\x1b[0m\n`);
 process.exit(failed === 0 ? 0 : 1);

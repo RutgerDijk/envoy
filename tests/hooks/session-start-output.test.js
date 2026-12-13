@@ -254,10 +254,17 @@ test('load hint resolves session-state from the plugin root, not ./lib', () => {
     'hint must name the plugin lib path');
 });
 
-function contextWith(files) {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'session-start-aff-'));
+// contextWith FILES [SUBDIR] [{raw}]: runs the hook in a temp project holding FILES. With SUBDIR the
+// project is a git repo and the hook starts in that subfolder, as a session opened below the root does.
+function contextWith(files, subdir, opts = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'session-start-aff-'));
+  const cwd = subdir ? path.join(root, subdir) : root;
   try {
-    for (const [rel, body] of Object.entries(files)) fs.writeFileSync(path.join(cwd, rel), body);
+    for (const [rel, body] of Object.entries(files)) fs.writeFileSync(path.join(root, rel), body);
+    if (subdir) {
+      execFileSync('git', ['init', '-q'], { cwd: root });
+      fs.mkdirSync(cwd, { recursive: true });
+    }
     const out = execFileSync('bash', [HOOK], {
       cwd,
       encoding: 'utf8',
@@ -265,11 +272,23 @@ function contextWith(files) {
       input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'test', cwd }),
       env: hermeticEnv({ CLAUDE_PLUGIN_ROOT: REPO_ROOT })
     });
+    if (opts.raw) return out;
     return JSON.parse(out).hookSpecificOutput.additionalContext;
   } finally {
-    fs.rmSync(cwd, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
   }
 }
+
+test('the note is found from a subfolder: it reads the git root, as stop-verify does', () => {
+  const ctx = contextWith({ 'CLAUDE.md': '# P\n\n## Test Command\n\nfull: npm test\n' }, 'src/deep');
+  assert.ok(/affected check inactive/.test(ctx), ctx);
+});
+
+test('output stays within the 2000-byte budget when the inactive note prints', () => {
+  const raw = contextWith({ 'CLAUDE.md': '# P\n\n## Test Command\n\nfull: npm test\n' }, null, { raw: true });
+  assert.ok(/affected check inactive/.test(raw), 'note must print in this case');
+  assert.ok(raw.length <= 2000, `expected <= 2000 bytes with the note, got ${raw.length}`);
+});
 
 test('context says the affected check is inactive when CLAUDE.md has a test command but no affected: line', () => {
   const ctx = contextWith({ 'CLAUDE.md': '# P\n\n## Test Command\n\nfull: npm test\n' });
