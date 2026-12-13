@@ -98,6 +98,8 @@ review is requested. Go to 3c only when both waits have exited. Its last line:
 - `settled: ended (...)`: Copilot was unable to review (for example, no quota left). Say so in the report. Never count it as a clean review.
 - Exit 1 (deadline): a requested Copilot review did not arrive within 22 minutes. Report it and proceed without Copilot. Exit 3: report "Copilot status unavailable" and stop for the user, as for CodeRabbit.
 
+When the CodeRabbit wait exits 2 (handoff) or 3 (unavailable), finalize stops; stop the Copilot background job too (TaskStop) and name its result, if any, in the report. When the CodeRabbit wait settles `retrigger` and runs again, do not re-run the Copilot wait: its finished result stands for this cycle.
+
 **Rate-limit re-trigger cap:** at most 2 re-triggers per finalize run, tracked via
 `retriggerCount` in `.envoy/finalize/state.json` and passed to the poller as
 `--retrigger-count`. Once capped, finalize stops re-triggering and proceeds with
@@ -374,9 +376,9 @@ A settled review — not rate-limited AND zero unresolved CodeRabbit and Copilot
 Space the confirmations. Before each check below, wait with one background
 `node "<plugin root from SKILL.md>/lib/pr-poll.js" "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT" --deadline 180`
 call (`run_in_background: true`; the short deadline keeps a missing CodeRabbit from holding it for 22 minutes; derive `PR_NUMBER` and `RETRIGGER_COUNT` from state.json as in Step 3a).
-When the Step 3a Copilot wait did not end as `settled: not requested`, start a second background
+In the same turn, also start a background
 `node "<plugin root from SKILL.md>/lib/pr-poll.js" "$PR_NUMBER" --target copilot --deadline 180`
-call in the same turn and wait for both.
+call and wait for both (with no Copilot review requested it settles on its first probe, inside the same window).
 That call is only the spacing. Whatever it returns, run the check below next. Never wait in the foreground.
 
 ```bash
@@ -414,7 +416,7 @@ PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
 gh pr checks $PR_NUMBER --json name,state,bucket
 ```
 
-**If either CodeRabbit threads or CI failures remain:** that is the next cycle's
+**If either CodeRabbit or Copilot threads or CI failures remain:** that is the next cycle's
 Step 3 collect phase — go back to Step 3 with the remaining items. Reset the
 CodeRabbit completion counter.
 
