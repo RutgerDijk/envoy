@@ -371,6 +371,18 @@ test('Step 3a also runs a background --target copilot wait and documents its set
   }
 });
 
+test('Step 3a says what happens to the Copilot wait on a CodeRabbit handoff, unavailable or retrigger', () => {
+  const s3a = md.slice(md.indexOf('**3a.'), md.indexOf('**3b.'));
+  assert.ok(/handoff[^.]*Copilot|Copilot[^.]*handoff/i.test(s3a), 'say what happens to the Copilot job when CodeRabbit hands off');
+  assert.ok(/retrigger[^.]*Copilot|Copilot[^.]*retrigger/i.test(s3a), 'say whether a CodeRabbit retrigger re-runs the Copilot wait');
+});
+
+test('Step 8 always starts the Copilot spacing wait, and the next-cycle rule names Copilot threads', () => {
+  const s8 = md.slice(md.indexOf('completion signal pattern'));
+  assert.ok(!/did not end as `settled: not requested`/.test(s8), 'no condition on an earlier Step 3a run');
+  assert.ok(/If either CodeRabbit or Copilot threads or CI failures remain|CodeRabbit or Copilot threads/.test(md.slice(md.indexOf('ENVOY_LOOP_COMPLETE'))), 'the cycle-2+ rule must name Copilot threads');
+});
+
 test('the loop-complete check counts Copilot threads too', () => {
   assert.ok(/\.copilot\.unresolvedThreads/.test(md), 'the Step 8 check must read .copilot.unresolvedThreads');
   assert.ok(/--target copilot/.test(md.slice(md.indexOf('completion signal pattern'))), 'the Step 8 spacing must also wait on Copilot');

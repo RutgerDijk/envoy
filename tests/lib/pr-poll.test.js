@@ -516,6 +516,16 @@ test('no Copilot request and no review on the head settles at once as not reques
   assert.strictEqual(h.probes, 1, 'must not wait out the deadline');
 });
 
+test('a re-request on an already reviewed head waits for the new review (quota failure, then re-request)', async () => {
+  const h = harness([
+    cpSnap({ requested: true, reviewedHead: true, unavailable: true }),
+    cpSnap({ reviewedHead: true, unresolved: 2 }),
+  ]);
+  await poll({ pr: 7, target: 'copilot', ...h.deps });
+  assert.strictEqual(h.probes, 2, h.lines.join('\n'));
+  assert.ok(/settled: unresolved=2$/.test(h.lines[1]), h.lines.join('\n'));
+});
+
 test('a snapshot without a copilot block is unavailable, not clean', async () => {
   const h = harness([crSnap({ checkState: 'SUCCESS' })]);
   assert.strictEqual(await poll({ pr: 7, target: 'copilot', ...h.deps }), EXIT.UNAVAILABLE);

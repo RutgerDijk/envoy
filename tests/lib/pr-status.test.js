@@ -950,13 +950,28 @@ test('a Copilot review on an older commit is not reviewedHead', () => {
   assert.strictEqual(s.reviewedHead, false);
 });
 
-test('a pending Copilot review request marks requested (Bot login or name)', () => {
-  for (const req of [{ __typename: 'Bot', login: 'copilot-pull-request-reviewer' }, { login: 'Copilot' }, { name: 'Copilot' }]) {
+test('a pending Copilot review request marks requested (exact reviewer logins only)', () => {
+  for (const req of [
+    { __typename: 'Bot', login: 'copilot-pull-request-reviewer' },
+    { __typename: 'Bot', login: 'copilot-pull-request-reviewer[bot]' },
+    { login: 'Copilot' },
+  ]) {
     const s = prStatus.copilotReviewState({ headRefOid: HEAD, reviews: [], reviewRequests: [req] });
     assert.strictEqual(s.requested, true, JSON.stringify(req));
   }
-  const other = prStatus.copilotReviewState({ headRefOid: HEAD, reviews: [], reviewRequests: [{ login: 'rutger' }] });
-  assert.strictEqual(other.requested, false);
+  for (const req of [{ login: 'rutger' }, { __typename: 'Team', name: 'Copilot Champions' }, { login: 'copilotdev' }, { name: 'Copilot' }]) {
+    const s = prStatus.copilotReviewState({ headRefOid: HEAD, reviews: [], reviewRequests: [req] });
+    assert.strictEqual(s.requested, false, JSON.stringify(req));
+  }
+});
+
+test('a Bot review request with no login counts as requested (waiting beats missing findings)', () => {
+  const s = prStatus.copilotReviewState({ headRefOid: HEAD, reviews: [], reviewRequests: [{ __typename: 'Bot' }] });
+  assert.strictEqual(s.requested, true);
+});
+
+test('the PR view asks gh for reviewRequests, or every request would read as none', () => {
+  assert.ok(prStatus.PR_VIEW_FIELDS.split(',').includes('reviewRequests'), prStatus.PR_VIEW_FIELDS);
 });
 
 test('"Copilot was unable to review" on the head commit marks unavailable', () => {
