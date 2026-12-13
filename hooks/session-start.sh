@@ -268,10 +268,10 @@ fi
 # lib/test-commands.js owns the parsing; fail-soft (no note on any error).
 AFFECTED_NOTE=$(node -e '
   try {
-    const note = require(process.argv[1]).affectedInactiveNote(process.cwd());
+    const note = require(process.argv[1]).affectedInactiveNote(process.argv[2]);
     if (note) process.stdout.write(note);
   } catch (_err) {}
-' "$PLUGIN_DIR/lib/test-commands.js" 2>/dev/null)
+' "$PLUGIN_DIR/lib/test-commands.js" "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" 2>/dev/null)
 if [ -n "$AFFECTED_NOTE" ]; then
     STACK_INFO="$STACK_INFO
 
