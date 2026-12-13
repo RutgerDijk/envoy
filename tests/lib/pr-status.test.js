@@ -152,7 +152,7 @@ const rawInputs = {
 
 test('snapshot has schema-stable top-level shape', () => {
   const snap = prStatus.buildSnapshot(rawInputs);
-  assert.deepStrictEqual(Object.keys(snap).sort(), ['ci', 'coderabbit', 'idle', 'pr', 'reviewers', 'threads'].sort());
+  assert.deepStrictEqual(Object.keys(snap).sort(), ['ci', 'coderabbit', 'copilot', 'idle', 'pr', 'reviewers', 'threads'].sort());
 });
 
 test('threads block counts all-author unresolved threads from GraphQL', () => {
