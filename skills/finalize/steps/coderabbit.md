@@ -76,6 +76,30 @@ code and the last line:
 - **Exit 2 (handoff).** The rate limit resets more than 10 min out. Relay the line's `run /envoy:babysit after HH:MM` message verbatim and STOP finalize. Do not wait.
 - **Exit 3 (persistently unavailable).** `pr-status.js` failed on 3 consecutive probes (the poller already tolerates 1-2 transient failures and retries them itself), or the poller crashed. Never treat this as a clean review. Do not re-run the wait. Report "CodeRabbit status unavailable" with the poller's last line and stop for the user.
 
+**Copilot wait (in parallel with the CodeRabbit wait).** GitHub's Copilot code
+review has no check run, so the CodeRabbit wait never sees it. In the same turn,
+start a second background call (`run_in_background: true`):
+
+```bash
+ENVOY_ROOT="<plugin root from SKILL.md>"
+: "${ENVOY_ROOT:?set ENVOY_ROOT to the plugin root shown in SKILL.md}"
+case "$ENVOY_ROOT" in '<'*|*'$'*|/..*) echo "ENVOY_ROOT not filled in with the absolute plugin root" >&2; exit 1;; esac
+PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
+: "${PR_NUMBER:?no prNumber in .envoy/finalize/state.json}"
+node "$ENVOY_ROOT/lib/pr-poll.js" "$PR_NUMBER" --target copilot
+```
+
+It settles when Copilot has reviewed the head commit, or at once when no Copilot
+review is requested. Go to 3c only when both waits have exited. Its last line:
+
+- `settled: not requested`: no Copilot review is requested and none is on the head commit. No Copilot findings this cycle.
+- `settled: unresolved=N`: Copilot left N unresolved threads. They go through the same 3c check as CodeRabbit threads.
+- `settled: clean (...)`: Copilot reviewed the head commit and left no unresolved threads.
+- `settled: ended (...)`: Copilot was unable to review (for example, no quota left). Say so in the report. Never count it as a clean review.
+- Exit 1 (deadline): a requested Copilot review did not arrive within 22 minutes. Report it and proceed without Copilot. Exit 3: report "Copilot status unavailable" and stop for the user, as for CodeRabbit.
+
+When the CodeRabbit wait exits 2 (handoff) or 3 (unavailable), finalize stops; stop the Copilot background job too (TaskStop) and name its result, if any, in the report. When the CodeRabbit wait settles `retrigger` and runs again, do not re-run the Copilot wait: its finished result stands for this cycle.
+
 **Rate-limit re-trigger cap:** at most 2 re-triggers per finalize run, tracked via
 `retriggerCount` in `.envoy/finalize/state.json` and passed to the poller as
 `--retrigger-count`. Once capped, finalize stops re-triggering and proceeds with
@@ -345,13 +369,16 @@ echo "PR: $PR_URL"
 After pushing, CodeRabbit may open new review threads on the fixes, and the push
 triggers exactly one new CI run. Check both.
 
-**CodeRabbit — completion signal pattern (async, unchanged from before):**
+**CodeRabbit and Copilot — completion signal pattern (async):**
 
-A settled review — not rate-limited AND zero unresolved CodeRabbit threads — must be confirmed 3 consecutive times before the loop stops; a single check could miss threads still being posted. Output `ENVOY_LOOP_COMPLETE` on each settled check; reset the counter when threads remain unresolved (or the status is rate-limited/unavailable).
+A settled review — not rate-limited AND zero unresolved CodeRabbit and Copilot threads — must be confirmed 3 consecutive times before the loop stops; a single check could miss threads still being posted. Output `ENVOY_LOOP_COMPLETE` on each settled check; reset the counter when threads remain unresolved (or the status is rate-limited/unavailable).
 
 Space the confirmations. Before each check below, wait with one background
 `node "<plugin root from SKILL.md>/lib/pr-poll.js" "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT" --deadline 180`
 call (`run_in_background: true`; the short deadline keeps a missing CodeRabbit from holding it for 22 minutes; derive `PR_NUMBER` and `RETRIGGER_COUNT` from state.json as in Step 3a).
+In the same turn, also start a background
+`node "<plugin root from SKILL.md>/lib/pr-poll.js" "$PR_NUMBER" --target copilot --deadline 180`
+call and wait for both (with no Copilot review requested it settles on its first probe, inside the same window).
 That call is only the spacing. Whatever it returns, run the check below next. Never wait in the foreground.
 
 ```bash
@@ -371,11 +398,12 @@ if [ -z "$SNAP" ]; then
   echo "CodeRabbit status unavailable — reset completion counter"
 else
   UNRESOLVED=$(echo "$SNAP" | jq -r '.coderabbit.unresolvedThreads // empty')
+  CP_UNRESOLVED=$(echo "$SNAP" | jq -r '.copilot.unresolvedThreads // empty')
   RATE_LIMITED=$(echo "$SNAP" | jq -r '.coderabbit.rateLimit.rateLimited // empty')
-  if [ -n "$UNRESOLVED" ] && [ "$RATE_LIMITED" != "true" ] && [ "$UNRESOLVED" -eq 0 ]; then
-    echo "ENVOY_LOOP_COMPLETE — no unresolved CodeRabbit threads (check N/3)"
+  if [ -n "$UNRESOLVED" ] && [ -n "$CP_UNRESOLVED" ] && [ "$RATE_LIMITED" != "true" ] && [ "$UNRESOLVED" -eq 0 ] && [ "$CP_UNRESOLVED" -eq 0 ]; then
+    echo "ENVOY_LOOP_COMPLETE — no unresolved CodeRabbit or Copilot threads (check N/3)"
   else
-    echo "Unresolved CodeRabbit threads: ${UNRESOLVED:-unknown} (rate-limited: ${RATE_LIMITED:-unknown}) — reset completion counter"
+    echo "Unresolved threads: CodeRabbit ${UNRESOLVED:-unknown}, Copilot ${CP_UNRESOLVED:-unknown} (rate-limited: ${RATE_LIMITED:-unknown}) — reset completion counter"
   fi
 fi
 ```
@@ -388,7 +416,7 @@ PR_NUMBER=$(jq -r '.prNumber // empty' .envoy/finalize/state.json)
 gh pr checks $PR_NUMBER --json name,state,bucket
 ```
 
-**If either CodeRabbit threads or CI failures remain:** that is the next cycle's
+**If either CodeRabbit or Copilot threads or CI failures remain:** that is the next cycle's
 Step 3 collect phase — go back to Step 3 with the remaining items. Reset the
 CodeRabbit completion counter.
 

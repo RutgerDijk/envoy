@@ -152,7 +152,7 @@ const rawInputs = {
 
 test('snapshot has schema-stable top-level shape', () => {
   const snap = prStatus.buildSnapshot(rawInputs);
-  assert.deepStrictEqual(Object.keys(snap).sort(), ['ci', 'coderabbit', 'idle', 'pr', 'reviewers', 'threads'].sort());
+  assert.deepStrictEqual(Object.keys(snap).sort(), ['ci', 'coderabbit', 'copilot', 'idle', 'pr', 'reviewers', 'threads'].sort());
 });
 
 test('threads block counts all-author unresolved threads from GraphQL', () => {
@@ -924,6 +924,90 @@ test('pr-poll and full-ci use coderabbitRunState, with no private copies of the 
   for (const src of [poll, fullCi]) assert.ok(/coderabbitRunState/.test(src));
   assert.ok(!/CR_TERMINAL|CR_STATUS_TERMINAL/.test(poll), 'pr-poll keeps a private terminal-state list');
   assert.ok(!/\['success', 'neutral', 'skipped'\]/.test(fullCi), 'full-ci keeps a private passed-state list');
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// Copilot review state (shapes taken from RutgerDijk/envoy #99 and #103)
+// ═══════════════════════════════════════════════════════════════════
+
+section('copilotReviewState / snapshot copilot block');
+
+const HEAD = '527c792aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+function cpReview(oid, body = 'Pull request overview\n\nCopilot reviewed 6 out of 6 changed files.') {
+  return { author: { login: 'copilot-pull-request-reviewer' }, state: 'COMMENTED', body, commit: { oid } };
+}
+function threadBy(login, isResolved) {
+  return { isResolved, comments: { nodes: [{ author: { login } }] } };
+}
+
+test('a Copilot review on the head commit marks reviewedHead', () => {
+  const s = prStatus.copilotReviewState({ headRefOid: HEAD, reviews: [cpReview('5b19cd7'), cpReview(HEAD)], reviewRequests: [] });
+  assert.deepStrictEqual(s, { requested: false, reviewedHead: true, unavailable: false });
+});
+
+test('a Copilot review on an older commit is not reviewedHead', () => {
+  const s = prStatus.copilotReviewState({ headRefOid: HEAD, reviews: [cpReview('5b19cd7')], reviewRequests: [] });
+  assert.strictEqual(s.reviewedHead, false);
+});
+
+test('a pending Copilot review request marks requested (exact reviewer logins only)', () => {
+  for (const req of [
+    { __typename: 'Bot', login: 'copilot-pull-request-reviewer' },
+    { __typename: 'Bot', login: 'copilot-pull-request-reviewer[bot]' },
+    { login: 'Copilot' },
+  ]) {
+    const s = prStatus.copilotReviewState({ headRefOid: HEAD, reviews: [], reviewRequests: [req] });
+    assert.strictEqual(s.requested, true, JSON.stringify(req));
+  }
+  for (const req of [{ login: 'rutger' }, { __typename: 'Team', name: 'Copilot Champions' }, { login: 'copilotdev' }, { name: 'Copilot' }]) {
+    const s = prStatus.copilotReviewState({ headRefOid: HEAD, reviews: [], reviewRequests: [req] });
+    assert.strictEqual(s.requested, false, JSON.stringify(req));
+  }
+});
+
+test('a Bot review request with no login counts as requested (waiting beats missing findings)', () => {
+  const s = prStatus.copilotReviewState({ headRefOid: HEAD, reviews: [], reviewRequests: [{ __typename: 'Bot' }] });
+  assert.strictEqual(s.requested, true);
+});
+
+test('the PR view asks gh for reviewRequests, or every request would read as none', () => {
+  assert.ok(prStatus.PR_VIEW_FIELDS.split(',').includes('reviewRequests'), prStatus.PR_VIEW_FIELDS);
+});
+
+test('"Copilot was unable to review" on the head commit marks unavailable', () => {
+  const body = 'Copilot was unable to review this pull request because the user who requested the review has insufficient remaining quota.';
+  const s = prStatus.copilotReviewState({ headRefOid: HEAD, reviews: [cpReview(HEAD, body)], reviewRequests: [] });
+  assert.strictEqual(s.reviewedHead, true);
+  assert.strictEqual(s.unavailable, true);
+});
+
+test('a human or other bot named like copilot does not count', () => {
+  const s = prStatus.copilotReviewState({
+    headRefOid: HEAD,
+    reviews: [{ author: { login: 'copilot-swe-agent' }, state: 'COMMENTED', body: '', commit: { oid: HEAD } }],
+    reviewRequests: [],
+  });
+  assert.strictEqual(s.reviewedHead, false);
+});
+
+test('countUnresolvedCopilotThreads counts only open copilot-pull-request-reviewer threads', () => {
+  const payload = { nodes: [
+    threadBy('copilot-pull-request-reviewer', false),
+    threadBy('copilot-pull-request-reviewer', true),
+    threadBy('coderabbitai', false),
+    threadBy('copilot-swe-agent', false),
+  ] };
+  assert.strictEqual(prStatus.countUnresolvedCopilotThreads(payload), 1);
+  assert.strictEqual(prStatus.countUnresolvedThreads(payload), 1, 'the CodeRabbit count is unchanged');
+});
+
+test('buildSnapshot carries a copilot block; it defaults to not requested, not reviewed', () => {
+  const base = { pr: 9, ci: { state: 'SUCCESS', checks: [] }, reviewThreads: { nodes: [threadBy('copilot-pull-request-reviewer', false)] }, reviewers: [], lastActivityAt: null };
+  const snap = prStatus.buildSnapshot({ ...base, copilot: { requested: true, reviewedHead: true, unavailable: false } });
+  assert.deepStrictEqual(snap.copilot, { requested: true, reviewedHead: true, unavailable: false, unresolvedThreads: 1 });
+  const bare = prStatus.buildSnapshot(base);
+  assert.deepStrictEqual(bare.copilot, { requested: false, reviewedHead: false, unavailable: false, unresolvedThreads: 1 });
+  assert.strictEqual(bare.coderabbit.unresolvedThreads, 0, 'a Copilot thread is not a CodeRabbit thread');
 });
 
 // ═══════════════════════════════════════════════════════════════════
