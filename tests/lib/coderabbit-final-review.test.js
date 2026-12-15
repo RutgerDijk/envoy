@@ -346,6 +346,36 @@ test('a binary file whose content changed counts as a changed file', () => {
   assert.deepStrictEqual(got.changedFiles, ['logo.bin']);
 });
 
+test('a path with a space keeps one key when it is modified in one patch and deleted in the other', () => {
+  const r = makeRepo();
+  r.write('my file.txt', 'one\ntwo\n');
+  r.commit('spaced file');
+  r.write('my file.txt', 'one\ntwo changed\n');
+  const reviewed = r.commit('spaced file edited');
+  fs.unlinkSync(path.join(r.dir, 'my file.txt'));
+  const head = r.commit('spaced file deleted');
+  const got = fr.ownChangeSince(r.dir, 'main', reviewed, head);
+  assert.deepStrictEqual(got.changedFiles, ['my file.txt']);
+  // The PR added "one", "two changed" before; now it adds nothing: 2 lines.
+  assert.strictEqual(got.ownChangedLines, 2);
+});
+
+test('a symlink that becomes a file keeps both halves of git\'s delete-and-add entry', () => {
+  const r = makeRepo();
+  r.git(['checkout', '-q', 'main']);
+  fs.symlinkSync('app.js', path.join(r.dir, 'link'));
+  r.commit('symlink on main');
+  r.git(['checkout', '-q', 'feature']);
+  r.git(['merge', '-q', '--no-edit', 'main']);
+  const reviewed = r.git(['rev-parse', 'HEAD']);
+  fs.unlinkSync(path.join(r.dir, 'link'));
+  r.write('link', 'now a file\n');
+  const head = r.commit('symlink to file');
+  const got = fr.ownChangeSince(r.dir, 'main', reviewed, head);
+  // The PR now removes the link ("-app.js") and adds a file ("+now a file").
+  assert.strictEqual(got.ownChangedLines, 2);
+});
+
 test('a rebase onto a newer main with the same own change is no change', () => {
   const r = makeRepo();
   r.git(['checkout', '-q', 'main']);
@@ -393,6 +423,24 @@ test('a CodeRabbit review on the head commit after the request is done', () => {
   assert.strictEqual(s.done, true);
   assert.strictEqual(s.via, 'review');
   assert.strictEqual(s.action, 'none');
+});
+
+test('a summary still processing, whose commits line already names the head, is not done', () => {
+  const body = 'Currently processing new changes in this PR. This may take a few minutes, please wait...\n\n' + between(SHA_A, SHA_B);
+  const s = state({ comments: [comment(body, '2026-12-15T10:02:00Z')] });
+  assert.strictEqual(s.done, false);
+  assert.strictEqual(s.action, 'pending');
+});
+
+test('only a "reviewed" coverage marker on the head marks the summary done, not the commits line alone', () => {
+  const s = state({ comments: [comment(between(SHA_A, SHA_B), '2026-12-15T10:02:00Z')] });
+  assert.strictEqual(s.done, false);
+});
+
+test('no review 30 minutes after the request has expired', () => {
+  const s = state({ now: new Date('2026-12-15T10:31:00Z') });
+  assert.strictEqual(s.done, false);
+  assert.strictEqual(s.action, 'expired');
 });
 
 test('a clean full review (summary marker on the head, edited after the request) is done', () => {
@@ -559,7 +607,16 @@ test('CodeRabbit already reviewed the head: nothing to do', () => {
   assert.ok(/reviewed the head/.test(got.reason), got.reason);
 });
 
-test('no CodeRabbit review on the PR: nothing to compare, not significant', () => {
+test('CodeRabbit commented but never finished a review: significant (the safe side)', () => {
+  const r = makeRepo();
+  withRemote(r);
+  const got = fr.check(7, { cwd: r.dir, gh: fakeGh({ head: r.reviewed, comments: [comment('> ## Review limit reached\n> Wait 20 minutes.', '2026-12-15T09:00:00Z')] }) });
+  assert.strictEqual(got.lastReviewedSha, null);
+  assert.strictEqual(got.significant, true);
+  assert.ok(/never finished a review/.test(got.reason), got.reason);
+});
+
+test('no CodeRabbit comment or review on the PR (CodeRabbit not installed): not significant', () => {
   const r = makeRepo();
   withRemote(r);
   const got = fr.check(7, { cwd: r.dir, gh: fakeGh({ head: r.reviewed }) });

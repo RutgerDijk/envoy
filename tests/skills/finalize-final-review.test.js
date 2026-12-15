@@ -77,7 +77,7 @@ test('the review is confirmed with reviewed --since <requestedAt> and the retrig
 });
 
 test('every confirm action is handled, and a limited or missing review is never clean', () => {
-  for (const action of ['none', 'pending', 'wait', 'retrigger', 'capped', 'handoff']) {
+  for (const action of ['none', 'pending', 'expired', 'wait', 'retrigger', 'capped', 'handoff']) {
     assert.ok(step.includes(`\`${action}\``), `action ${action} must be handled`);
   }
   assert.ok(/never (?:call|count|report)[^.]*clean/i.test(flat), 'a review that did not happen is never reported as clean');
