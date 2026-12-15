@@ -437,8 +437,40 @@ test('"Action not completed" after the request is blocked', () => {
   assert.ok(s.blocked);
 });
 
+test('a green CodeRabbit status that says "Review rate limited" (no comment at all) is blocked, not clean', () => {
+  const s = state({ statuses: [{ description: 'Review rate limited', updated_at: '2026-12-15T10:03:00Z' }] });
+  assert.strictEqual(s.done, false);
+  assert.strictEqual(s.blocked, 'Review rate limited');
+  assert.strictEqual(s.action, 'retrigger');
+});
+
 test('a limit notice from before the request does not block this round', () => {
   const s = state({ comments: [comment('Review limit reached. Wait 30 minutes.', '2026-12-15T09:00:00Z')] });
+  assert.strictEqual(s.blocked, null);
+  assert.strictEqual(s.action, 'pending');
+});
+
+test('a walkthrough that describes rate limiting in the PR is not a limit notice', () => {
+  const walkthrough = [
+    '<!-- walkthrough_start -->',
+    '| **Staff group routes** <br> `StaffGroups.cs` | Adds a rate limit policy to every write; the review limit reached by a caller returns 429 in 5 minutes. |',
+    '<!-- walkthrough_end -->',
+  ].join('\n');
+  const s = state({ comments: [comment(walkthrough, '2026-12-15T10:01:00Z')] });
+  assert.strictEqual(s.blocked, null);
+  assert.strictEqual(s.action, 'pending');
+});
+
+test('the reset time is read from the notice, not from other text in the comment', () => {
+  const body = 'Walkthrough: the export runs every 90 minutes.\n\n> [!WARNING]\n> ## Rate limit exceeded\n> Please wait 4 minutes before requesting another review.';
+  const s = state({ comments: [comment(body, '2026-12-15T10:18:00Z')] });
+  assert.strictEqual(s.resetsAt, '2026-12-15T10:22:00.000Z');
+  assert.strictEqual(s.blocked, 'Rate limit exceeded');
+});
+
+test('the automatic "Reviews paused" notice is not a block of a requested full review', () => {
+  const body = '> [!NOTE]\n> ## Reviews paused\n>\n> CodeRabbit has automatically paused this review.\n> - `@coderabbitai review` to trigger a single review.';
+  const s = state({ comments: [comment(body, '2026-12-15T10:01:00Z')] });
   assert.strictEqual(s.blocked, null);
   assert.strictEqual(s.action, 'pending');
 });
@@ -464,14 +496,15 @@ function withRemote(r) {
   return remote;
 }
 
-function fakeGh({ head, reviews = [], comments = [] }) {
+function fakeGh({ head, reviews = [], comments = [], statuses = [], checks = [] }) {
+  const lines = (items) => items.map((c) => JSON.stringify(c)).join('\n');
   return (args) => {
     if (args[0] === 'pr' && args[1] === 'view') {
       return JSON.stringify({ headRefOid: head, baseRefName: 'main', reviews });
     }
-    if (args[0] === 'api' && /issues\/\d+\/comments/.test(args[1])) {
-      return comments.map((c) => JSON.stringify(c)).join('\n');
-    }
+    if (args[0] === 'api' && /issues\/\d+\/comments/.test(args[1])) return lines(comments);
+    if (args[0] === 'api' && args[1].includes(`commits/${head}/statuses`)) return lines(statuses);
+    if (args[0] === 'api' && args[1].includes(`commits/${head}/check-runs`)) return lines(checks);
     throw new Error(`unexpected gh call: ${args.join(' ')}`);
   };
 }
@@ -552,6 +585,35 @@ test('the CLAUDE.md section of the checked-out repo sets the threshold', () => {
   const got = fr.check(7, { cwd: r.dir, gh: fakeGh({ head, reviews: [review(r.reviewed, '2026-12-15T09:00:00Z')] }) });
   assert.strictEqual(got.significant, true);
   assert.ok(/more than 1\b/.test(got.reason), got.reason);
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// reviewed + CLI arguments
+// ═══════════════════════════════════════════════════════════════════
+
+section('reviewed: the requested round, read through gh (faked)');
+
+test('a CodeRabbit check on the head titled "Review rate limited" after the request is blocked', () => {
+  const got = fr.reviewed(7, {
+    since: SINCE,
+    now: NOW,
+    gh: fakeGh({ head: SHA_B, checks: [{ description: 'Review rate limited', updated_at: '2026-12-15T10:04:00Z' }] }),
+  });
+  assert.strictEqual(got.headSha, SHA_B);
+  assert.strictEqual(got.done, false);
+  assert.strictEqual(got.blocked, 'Review rate limited');
+});
+
+test('a review on the head after the request is done', () => {
+  const got = fr.reviewed(7, { since: SINCE, now: NOW, gh: fakeGh({ head: SHA_B, reviews: [review(SHA_B, '2026-12-15T10:09:00Z')] }) });
+  assert.strictEqual(got.done, true);
+});
+
+test('parseArgs: check takes a PR number; reviewed needs --since', () => {
+  assert.deepStrictEqual(fr.parseArgs(['check', '#12']), { command: 'check', pr: 12, since: null, retriggerCount: 0 });
+  assert.strictEqual(fr.parseArgs(['reviewed', '12', '--since', SINCE, '--retrigger-count', '1']).retriggerCount, 1);
+  assert.throws(() => fr.parseArgs(['reviewed', '12']), /--since/);
+  assert.throws(() => fr.parseArgs(['review', '12']), /check or reviewed/);
 });
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
