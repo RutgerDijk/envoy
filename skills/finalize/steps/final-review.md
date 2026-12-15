@@ -91,7 +91,9 @@ jq --arg at "$REQUESTED_AT" '.finalReview.status = "requested" | .finalReview.re
 
 `requestedAt` is the first request. A re-trigger in 8b.5 posts the same
 command again but keeps `requestedAt`, so a review that answers the first
-request still counts.
+request still counts. The state is written after the post on purpose: if the
+session dies in between, the next run asks once more, which costs one review;
+the other order could leave a round marked `requested` that was never asked for.
 
 ### 8b.4 Wait in the background
 
@@ -129,7 +131,9 @@ node "$ENVOY_ROOT/lib/coderabbit-final-review.js" reviewed "$PR_NUMBER" --since 
 ```
 
 Done means a CodeRabbit review on the head commit submitted after the request,
-or a summary comment edited after it that says it covered the head. A limit
+or a summary comment edited after it whose "reviewed" coverage marker names the
+head (never while it says "Currently processing", and never the commits line
+alone, which an unfinished review may already carry). A limit
 notice after the request (a comment, or CodeRabbit's status or check
 description such as a green "Review rate limited") is `blocked`. Branch on
 `action`:
@@ -142,10 +146,13 @@ description such as a green "Review rate limited") is `blocked`. Branch on
   resolve. This cycle does not count toward the 3-cycle cap, and it is the last
   CodeRabbit round: Step 8b runs again after it, reads `reviewed` in 8b.1 and
   does not ask again. With no threads left, the final review was clean.
-- `pending`: no review and no notice yet; CodeRabbit may still be working. Wait
-  again (8b.4), then confirm again. After the third confirm that answers
-  `pending`, set `.finalReview.status = "not-performed"` and report
-  `CodeRabbit's final full review did not arrive`.
+- `pending`: no review and no notice yet, less than 30 minutes after
+  `requestedAt`; CodeRabbit may still be working. Wait again (8b.4), then
+  confirm again. The time is counted from `requestedAt`, so a lost context
+  does not restart it.
+- `expired`: no review and no notice 30 minutes after `requestedAt`. Set
+  `.finalReview.status = "not-performed"` and report
+  `CodeRabbit's final full review did not arrive within 30 minutes`.
 - `wait`: the limit resets within 10 minutes. Space one background
   `node "<plugin root from SKILL.md>/lib/pr-poll.js" "$PR_NUMBER" --target coderabbit --retrigger-count "$RETRIGGER_COUNT" --deadline <waitSeconds>`
   call (`run_in_background: true`, `waitSeconds` from the JSON); any result of
@@ -160,8 +167,10 @@ description such as a green "Review rate limited") is `blocked`. Branch on
   jq '.retriggerCount = ((.retriggerCount // 0) + 1)' .envoy/finalize/state.json > .envoy/finalize/state.json.tmp \
     && mv .envoy/finalize/state.json.tmp .envoy/finalize/state.json
   ```
-- `capped`: the 2 re-triggers of this run are used up. Set
-  `.finalReview.status = "not-performed"` and report the `blocked` notice.
+- `capped`: the 2 re-triggers of this run are used up (Step 3a re-triggers
+  count too; the budget is per finalize run). Set
+  `.finalReview.status = "not-performed"` and report the `blocked` notice and
+  that the re-trigger budget was spent.
 - `handoff`: the limit resets more than 10 minutes out. Do not wait. Set
   `.finalReview.status = "not-performed"` and report:
   `CodeRabbit's final full review is limited until <resetsAt>: post "@coderabbitai full review" after that, then run /envoy:coderabbit-pr-review on its findings.`
