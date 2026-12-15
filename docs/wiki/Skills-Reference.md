@@ -9,7 +9,7 @@ Envoy includes 24 skills organized by purpose.
 | `envoy:brainstorm` | Starting any new feature or significant change. Asks through AskUserQuestion (one question per call), widens before it narrows, reads `docs/out-of-scope.md`, runs a builder check on the task payload (at most two runs) and validates it with `write-tasks.js --check` before creating the issue |
 | `envoy:pickup` | Ready to implement a GitHub issue (handles planning and execution). Runs tasks in `dependsOn` order; implementer on opus, both reviewers on sonnet; at most three fix rounds, then asks the user; records the issue's out-of-scope list in `docs/out-of-scope.md` |
 | `envoy:review` | After implementation, before creating PR. Layer 1 records findings in `.envoy/review/findings.json`; the finding-refuter gives each a verdict and a tier (floor: fixed; reflex: fixed or waived in the user's words; finish: reported); the status is computed by `review-findings.js status` |
-| `envoy:finalize` | Implementation reviewed, ready to create PR. The PR body carries `## Review evidence` and `## Reversibility` from `lib/pr-evidence.js`; drives the CodeRabbit and CI loops |
+| `envoy:finalize` | Implementation reviewed, ready to create PR. The PR body carries `## Review evidence` and `## Reversibility` from `lib/pr-evidence.js`; drives the CodeRabbit and CI loops, then asks for one final full CodeRabbit review when the PR's own change since the last review is significant (`lib/coderabbit-final-review.js`) |
 | `envoy:cleanup` | After PR merged, before starting new work. Lists uncommitted and ignored worktree files with `lib/worktree-state.js changes` and asks before a forced removal |
 
 ## Lifecycle & PR Shepherding

@@ -152,6 +152,7 @@ completion. The module still exports `COMPLETION_SIGNAL`,
 
 - `lib/review-findings.js` — CLI for `.envoy/review/findings.json` (init/add/verdicts/waive/resolve/status/match); review computes `reviewStatus` from `status`
 - `lib/pr-evidence.js` — Prints the PR body's `## Review evidence` and `## Reversibility` sections (finalize, hotfix)
+- `lib/coderabbit-final-review.js` — `check <pr>`: is the PR's own change since CodeRabbit's last reviewed commit significant (main's files left out; thresholds from the project CLAUDE.md `## CodeRabbit Final Review` section); `reviewed <pr> --since <iso>`: did the requested full review land on the head (finalize Step 8b)
 - `lib/out-of-scope.js` — Appends an issue's top-level out-of-scope list to `docs/out-of-scope.md` (pickup Step 6c)
 - `lib/dev-server.js` — Dev-server detection; `url` resolves the page URL for visual review
 

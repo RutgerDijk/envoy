@@ -69,6 +69,7 @@ Announce: `Running Step 11: Report...`
 | CI/CD | ✓ All checks passing |
 | CI fix cycles | <N>/3 used |
 | CodeRabbit cycles | <N>/3 used |
+| CodeRabbit final review | ✓ Reviewed: <reason>; <N> findings fixed / — Not needed: <reason> / ✗ Not performed: <notice> |
 | Verification | ✓ Tests, build, lint pass |
 | Unresolved conversations | 0 |
 | Wiki sync | ✓ Synced / — No docs/wiki/ changes |

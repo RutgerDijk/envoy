@@ -492,6 +492,19 @@ CodeRabbit provides AI-powered code review on your PRs via the GitHub App.
 
 **Alternative**: Install the [GitHub App](https://github.com/apps/coderabbitai) for automatic PR reviews.
 
+**Final review with incremental reviews off**: with `auto_incremental_review: false`, CodeRabbit reviews a PR once, when it opens. Before the ship report, finalize measures the PR's own change since CodeRabbit's last reviewed commit (main's merged files left out) and, when it is significant, asks for ONE `@coderabbitai full review` of the green head and fixes its findings. Small fix-ups get no review. Tune it in your `CLAUDE.md`:
+
+```markdown
+## CodeRabbit Final Review
+
+lines: 150
+new-files: yes
+stack-sensitive-paths: yes
+- `**/Payments/**`
+```
+
+`lines:` is the own-line limit, `new-files:` makes any added file significant, `stack-sensitive-paths:` counts the detected stacks' `## Sensitive Paths`, and each `` - `<glob>` `` adds a sensitive glob. See the Workflow wiki page, Final CodeRabbit review.
+
 **Without CodeRabbit**: The finalize skill skips CodeRabbit comment handling. Local review (Sonnet AI, visual, docs) still runs.
 
 ### DevTools MCP Setup

@@ -28,6 +28,9 @@ allowed-tools:
       + diagnose CI failures, fix everything, ONE commit, ONE push, reply/resolve,
       re-poll both; capped at 3 cycles (`steps/coderabbit.md` orchestrates,
       `steps/ci.md` is the CI-diagnosis helper folded into it)
+- [ ] Step 8b: Final CodeRabbit review — once the PR is green, ONE
+      `@coderabbitai full review` when the PR's own change since CodeRabbit's
+      last reviewed commit is significant (`steps/final-review.md`)
 - [ ] Steps 9, 11: Final verification and ship report (`steps/verify.md`)
 - [ ] Step 10: Wiki sync if `docs/wiki/` changed (`steps/wiki.md`)
 
@@ -129,6 +132,7 @@ node -e '
 | 1 | This file (below) | Preconditions check |
 | 2 | This file (below) | Push and create PR |
 | 3–8 | `steps/coderabbit.md` (+ `steps/ci.md` as CI-diagnosis helper) | Unified remediation cycle: collect (poll CodeRabbit + diagnose CI) → fix all → ONE commit → ONE push → reply/resolve → re-poll both. Max 3 cycles; escalates to the user at the cap instead of looping or auto-finishing. |
+| 8b | `steps/final-review.md` | Final CodeRabbit review: on the green head, `lib/coderabbit-final-review.js` measures the PR's own change since CodeRabbit's last reviewed commit (main's files left out). Significant → ONE `@coderabbitai full review`, confirmed and fixed in one more cycle; never asked twice. Not significant → the numbers go in the report. |
 | 9, 11 | `steps/verify.md` | Final verification + shipment report + error handling |
 | 10 | `steps/wiki.md` | Wiki sync when `docs/wiki/` changed |
 
