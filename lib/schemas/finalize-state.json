@@ -13,6 +13,23 @@
     "baseBranch": { "type": "string" },
     "ciStatus": { "type": "string", "enum": ["pending", "success", "failure", "unknown"] },
     "coderabbitStatus": { "type": "string", "enum": ["pending", "resolved", "skipped", "unknown"] },
+    "finalReview": {
+      "type": "object",
+      "description": "Step 8b (steps/final-review.md): the last CodeRabbit round. Output of lib/coderabbit-final-review.js check plus the round's status; a round with requestedAt is never asked for again.",
+      "properties": {
+        "status": { "type": "string", "enum": ["not-needed", "requested", "reviewed", "not-performed"] },
+        "lastReviewedSha": { "type": ["string", "null"] },
+        "headSha": { "type": ["string", "null"] },
+        "ownChangedLines": { "type": "number" },
+        "newFiles": { "type": "array", "items": { "type": "string" } },
+        "sensitiveHits": { "type": "array", "items": { "type": "string" } },
+        "significant": { "type": "boolean" },
+        "reason": { "type": "string" },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "checkedAt": { "type": "string" },
+        "requestedAt": { "type": "string" }
+      }
+    },
     "createdAt": { "type": "string" },
     "updatedAt": { "type": "string" }
   }

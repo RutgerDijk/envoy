@@ -420,8 +420,15 @@ gh pr checks $PR_NUMBER --json name,state,bucket
 Step 3 collect phase — go back to Step 3 with the remaining items. Reset the
 CodeRabbit completion counter.
 
-**Last step before merge:** once CodeRabbit is settled, no CI failures remain, and no
-push is pending, if `ci.fullSuiteOwed` is true run the "Last Step: Full-Suite Run" in
+**Final CodeRabbit review (Step 8b):** once CodeRabbit is settled, no CI failures remain,
+and no push is pending, run `steps/final-review.md` before the last step below. It asks
+CodeRabbit for ONE full review of the green head when the PR's own change since its last
+reviewed commit is significant, and records the round in `.envoy/finalize/state.json`
+(`finalReview`) so it is never asked for twice. Its findings come back here as one more
+cycle that does not count toward the 3-cycle cap.
+
+**Last step before merge:** once CodeRabbit is settled, Step 8b is done, no CI failures
+remain, and no push is pending, if `ci.fullSuiteOwed` is true run the "Last Step: Full-Suite Run" in
 `steps/ci.md` (exit 3 = re-poll on the next pass, never a failure or escalation).
 
 **Cycle cap check:** use `lib/remediation-cycle.js`'s `shouldEscalate(cycleCount, remaining)`

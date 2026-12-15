@@ -98,7 +98,8 @@ failure still lands in `FAILED` and is fixed first.
 
 `fullSuiteOwed` = `true` means the marker is the ONLY red or pending thing on the head SHA
 (the fast run is green, the full run is owed). Run this step only when ALL of these hold:
-CodeRabbit is resolved (the Step 8 completion signal in `steps/coderabbit.md`), `FAILED` is 0,
+CodeRabbit is resolved (the Step 8 completion signal in `steps/coderabbit.md`), the final
+CodeRabbit review (Step 8b, `steps/final-review.md`) is done or not needed, `FAILED` is 0,
 and no fix commit or push is pending from the CodeRabbit/CI loops. Otherwise skip it; finish
 those first.
 

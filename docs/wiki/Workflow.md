@@ -93,10 +93,43 @@ Assumes `/envoy:review` has already run. No local reviews here.
 4. Reply to each comment with fix + commit hash (or the recorded reason), resolve thread
 5. Push fixes, re-poll (max 3 cycles)
 6. Poll CI, auto-fix failures via `/envoy:fix-ci`
-7. Final verification: tests, build, lint, zero unresolved conversations (read from the same `lib/pr-status.js` snapshot)
-8. Wiki sync
+7. Final CodeRabbit review (Step 8b): once the PR is green, ask for ONE `@coderabbitai full review` when the PR's own change since CodeRabbit's last reviewed commit is significant (see below)
+8. Final verification: tests, build, lint, zero unresolved conversations (read from the same `lib/pr-status.js` snapshot)
+9. Wiki sync
 
 Uses the **completion signal protocol** — a settled review (not rate-limited AND zero unresolved CodeRabbit threads) must be confirmed 3 consecutive times before the loop stops.
+
+### Final CodeRabbit review
+
+A repo that sets CodeRabbit's `auto_incremental_review: false` gets one review when the PR opens; every later push gets "Review skipped". Without a last round, nothing looks at the fixes or at anything else the PR changed after that review, and asking `@coderabbitai review` after a main merge makes CodeRabbit re-read main's merged files.
+
+So once CodeRabbit is settled, CI is green and nothing is left to push, finalize runs `lib/coderabbit-final-review.js check <pr>`:
+
+- **Last reviewed commit:** the latest of CodeRabbit's PR reviews (their commit) and the commit its summary comment says it covered (a review with no findings leaves no PR review).
+- **Own change:** the PR's patch against its base at that commit and its patch now, each from its own merge base, compared file by file as added and removed lines. A file only main changed is in neither patch, so a main merge adds nothing.
+- **Significant:** more own changed lines than the limit, any new file, or any changed file on a sensitive path.
+
+Significant → finalize posts `@coderabbitai full review` once (a full review reads the PR against its base, so main's files are not in it), waits, and confirms with `reviewed <pr> --since <request time>` that the review landed on the head. A limit notice (`Rate limit exceeded`, `Review limit reached`, a green `Review rate limited` status, `Action not completed`) is never a clean review: finalize waits, re-triggers through the shared `shouldReTrigger` decision (max 2 per run), or reports it as not performed. The findings get one more remediation cycle, outside the 3-cycle cap. That is the last CodeRabbit round: `.envoy/finalize/state.json` records it (`finalReview`) and it is never asked for twice. Not significant → the ship report says so, with the numbers.
+
+The thresholds come from a section in the project's root `CLAUDE.md`; every line is optional:
+
+```markdown
+## CodeRabbit Final Review
+
+lines: 150
+new-files: yes
+stack-sensitive-paths: yes
+- `**/Payments/**`
+```
+
+| Line | Default | Meaning |
+|------|---------|---------|
+| `lines:` | `150` | More own changed lines than this is significant |
+| `new-files:` | `yes` | A file the PR adds after the review is significant |
+| `stack-sensitive-paths:` | `yes` | A changed file on a detected stack's `## Sensitive Paths` glob is significant (`security` always counts) |
+| `` - `<glob>` `` | none | More sensitive globs, in the Sensitive Paths syntax; with `stack-sensitive-paths: no` only these count |
+
+An invalid value keeps the default and shows up as a warning in the report. In a repo where CodeRabbit reviews every push, its last review is usually the head, so the check finds nothing to do.
 
 ## 5. Cleanup
 

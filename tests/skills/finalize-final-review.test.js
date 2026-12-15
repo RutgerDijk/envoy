@@ -102,7 +102,7 @@ section('wiring: SKILL.md, Step 8, the full-suite step, the report, the schema')
 
 test('SKILL.md lists Step 8b in the checklist and the process table', () => {
   const skill = read('skills/finalize/SKILL.md');
-  assert.ok(/- \[ \] Step 8b:[^\n]*steps\/final-review\.md/.test(skill), 'checklist line');
+  assert.ok(/- \[ \] Step 8b:[^[]*steps\/final-review\.md/.test(skill), 'checklist item');
   assert.ok(/\| 8b \| `steps\/final-review\.md` \|/.test(skill), 'process table row');
 });
 
